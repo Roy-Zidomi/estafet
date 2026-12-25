@@ -87,7 +87,7 @@ export function toFailure(error: unknown): Failure {
 }
 
 /** Builds the error that a workflow sees when an activity has failed for good. */
-export function toActivityError(failure: Failure | undefined, activity: string, attempts: number): ActivityError {
+export function toActivityError(failure: Failure | undefined, activity: string, attempts: number | undefined): ActivityError {
   return new ActivityError(
     failure?.message ?? "unknown failure",
     {
@@ -95,6 +95,6 @@ export function toActivityError(failure: Failure | undefined, activity: string, 
       retryable: !(failure?.nonRetryable ?? false),
       details: failure ? decode(failure.details) : undefined,
     },
-    { activity, attempts, timeout: failure ? TIMEOUTS.get(failure.timeout) : undefined },
+    { activity, ...(attempts === undefined ? {} : { attempts }), timeout: failure ? TIMEOUTS.get(failure.timeout) : undefined },
   );
 }

@@ -1081,7 +1081,8 @@ type SignalRunRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Run        *RunRef                `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
 	SignalName string                 `protobuf:"bytes,2,opt,name=signal_name,json=signalName,proto3" json:"signal_name,omitempty"`
-	// Required. Senders that may repeat a signal must repeat the same signal_id.
+	// Required. Senders that may repeat a signal must repeat the same signal_id. It is unique among all runs with the same
+	// workflow_id, so a repeated signal does not reach the next run of that workflow_id.
 	SignalId string `protobuf:"bytes,3,opt,name=signal_id,json=signalId,proto3" json:"signal_id,omitempty"`
 	// JSON.
 	Payload       []byte `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
@@ -1149,7 +1150,8 @@ func (x *SignalRunRequest) GetPayload() []byte {
 
 type SignalRunResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	RunId string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// The run that has the signal in its history.
+	RunId string `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// True when the signal_id was already known.
 	Duplicate     bool `protobuf:"varint,2,opt,name=duplicate,proto3" json:"duplicate,omitempty"`
 	unknownFields protoimpl.UnknownFields

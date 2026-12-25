@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { DeterminismError } from "./errors.js";
+import { DeterminismError, type EstafetError } from "./errors.js";
 
 /** What the guards need to know about the workflow that is currently running. */
 export interface GuardedExecution {
   /** Remembers the violation, so that the workflow task fails even if the workflow code catches the error. */
-  reportViolation(error: DeterminismError): void;
+  reportViolation(error: EstafetError): void;
 }
 
 /** The scope in which workflow code runs. It follows the code through every await. */

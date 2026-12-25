@@ -54,6 +54,15 @@ export class CancelledError extends EstafetError {
   override name = "CancelledError";
 }
 
+/** Thrown by saga.compensate() when some of the compensations have failed for good. The others did run. */
+export class CompensationError extends EstafetError {
+  override name = "CompensationError";
+  constructor(readonly errors: readonly unknown[]) {
+    const messages = errors.map((e) => (e instanceof Error ? e.message : String(e)));
+    super(`${errors.length === 1 ? "A compensation" : `${errors.length} compensations`} failed: ${messages.join("; ")}`);
+  }
+}
+
 /** The workflow code does not match the history of the run. The workflow task fails; the run stays open. */
 export class NondeterminismError extends EstafetError {
   override name = "NondeterminismError";

@@ -1,7 +1,7 @@
 import type { WorkflowContext } from "./context.js";
 import { toMilliseconds, type Duration } from "./duration.js";
 import type { ActivityOptions as WireActivityOptions } from "./gen/estafet/v1/history.js";
-import type { MustBeJson } from "./payload.js";
+import type { Jsonified, MustBeJson } from "./payload.js";
 
 export interface RetryOptions {
   /** Delay before the second attempt. Default: 1s. */
@@ -75,6 +75,13 @@ export interface WorkflowDefinition<I, O> {
   readonly run: (ctx: WorkflowContext, input: I) => Promise<O>;
 }
 
+export interface SignalDefinition<T> {
+  readonly kind: "signal";
+  readonly name: string;
+  /** Only for the type checker. */
+  readonly payload?: T;
+}
+
 // Used where the types do not matter, such as lists of definitions.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type AnyActivity = ActivityDefinition<any, any>;
@@ -113,6 +120,24 @@ export function workflow<I, O>(
   run: ((ctx: WorkflowContext, input: I) => Promise<O>) & MustBeJson<I> & MustBeJson<O>,
 ): WorkflowDefinition<I, O> {
   return { kind: "workflow", name, run };
+}
+
+/**
+ * Defines a signal: a message from outside to a run. The type parameter is the type of the payload:
+ *
+ *     const paid = signal<{ paymentId: string; amount: number }>("paid");
+ *
+ * A signal without a type parameter carries no data. waitForSignal() then returns true.
+ */
+export function signal<T = true>(
+  name: string,
+  ..._: undefined extends T
+    ? [error: "undefined means that no signal has arrived: use null for an empty payload"]
+    : [T] extends [Jsonified<T>]
+      ? []
+      : [error: "the payload must be JSON: no Date, Map, Set, bigint or functions"]
+): SignalDefinition<T> {
+  return { kind: "signal", name };
 }
 
 /** The arguments after a definition: the input can be left out if the function does not take one. */

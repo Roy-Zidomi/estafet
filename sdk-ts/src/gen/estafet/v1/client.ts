@@ -172,13 +172,17 @@ export interface GetHistoryResponse {
 export interface SignalRunRequest {
   run: RunRef | undefined;
   signalName: string;
-  /** Required. Senders that may repeat a signal must repeat the same signal_id. */
+  /**
+   * Required. Senders that may repeat a signal must repeat the same signal_id. It is unique among all runs with the same
+   * workflow_id, so a repeated signal does not reach the next run of that workflow_id.
+   */
   signalId: string;
   /** JSON. */
   payload: Buffer;
 }
 
 export interface SignalRunResponse {
+  /** The run that has the signal in its history. */
   runId: string;
   /** True when the signal_id was already known. */
   duplicate: boolean;

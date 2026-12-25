@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 
-import type { AnyWorkflow, WorkflowDefinition } from "./define.js";
+import type { AnyWorkflow, SignalDefinition, WorkflowDefinition } from "./define.js";
 import { EstafetError, RunCancelledError, RunFailedError, UnavailableError } from "./errors.js";
 import {
   RunStatus as WireStatus,
   type DescribeRunResponse,
   type RunInfo as WireRunInfo,
   type RunRef,
+  type SignalRunResponse,
   type WaitRunResponse,
 } from "./gen/estafet/v1/client.js";
 import type { HistoryEvent } from "./gen/estafet/v1/history.js";
+import { recordHistory, type RecordedHistory } from "./history-file.js";
 import { decode, encode } from "./payload.js";
 import { backoff, Connection, sleep, type ConnectionOptions } from "./rpc.js";
 
@@ -133,6 +135,17 @@ export class Client {
   }
 }
 
+export interface SignalOptions {
+  /**
+   * Identifies the signal among all runs with the same workflowId. A signal that may be sent twice needs the same id both
+   * times, for example the number of the payment. Default: a new id for every call.
+   */
+  signalId?: string;
+}
+
+/** The payload can be left out if the signal does not carry one. */
+export type SignalArguments<T> = true extends T ? [payload?: T, options?: SignalOptions] : [payload: T, options?: SignalOptions];
+
 type ResultOf<W> = W extends WorkflowDefinition<never, infer O> ? O : unknown;
 
 /** A reference to one run. */
@@ -188,6 +201,37 @@ export class RunHandle<O> {
     throw new UnavailableError(`The run did not end within ${options.timeoutMs} ms`);
   }
 
+  /**
+   * Sends a signal. The returned promise resolves once the signal is stored; duplicate tells whether it was already known.
+   * Rejects with a RunClosedError if the run has ended without having received this signal.
+   */
+  async signal<T>(definition: SignalDefinition<T>, ...args: SignalArguments<T>): Promise<{ runId: string; duplicate: boolean }> {
+    const [payload = true, options = {}] = args;
+    const request = {
+      run: this.ref,
+      signalName: definition.name,
+      signalId: options.signalId ?? randomUUID(),
+      payload: encode(payload, `The payload of signal "${definition.name}"`),
+    };
+    const { runs } = this.client.connection;
+    return this.client.connection.callWithRetry<SignalRunResponse>(
+      (m, o, cb) => runs.signalRun(request, m, o, cb),
+      this.client.retry,
+    );
+  }
+
+  /**
+   * Asks the run to stop. It ends after its compensations have finished. A run that does not react to the request can
+   * also complete normally. Rejects with a RunClosedError if the run had already ended.
+   */
+  async cancel(reason = ""): Promise<void> {
+    const { runs } = this.client.connection;
+    await this.client.connection.callWithRetry(
+      (m, o, cb) => runs.cancelRun({ run: this.ref, reason }, m, o, cb),
+      this.client.retry,
+    );
+  }
+
   /** The state of the run, including what it is waiting for. */
   async describe(): Promise<RunInfo & { details: DescribeRunResponse }> {
     const { runs } = this.client.connection;
@@ -202,6 +246,12 @@ export class RunHandle<O> {
   /** All events of the run. */
   async history(): Promise<HistoryEvent[]> {
     return fetchHistory(this.client.connection, this.ref, [], undefined, this.client.retry);
+  }
+
+  /** All events as plain JSON. Store it in a file and use it with replayHistory() from "@estafet/sdk/testing". */
+  async exportHistory(): Promise<RecordedHistory> {
+    const [{ runId }, events] = await Promise.all([this.describe(), this.history()]);
+    return recordHistory(runId, events);
   }
 }
 

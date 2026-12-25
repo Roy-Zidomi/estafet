@@ -312,7 +312,7 @@ export class Worker {
       }
       const failure = toFailure(outcome.error);
       const { willRetry } = await this.#connection.callWithRetry<{ willRetry: boolean }>(
-        (m, o, cb) => tasks.failActivityTask({ lease, failure, cancelled: false }, m, o, cb),
+        (m, o, cb) => tasks.failActivityTask({ lease, failure, cancelled: attempt.cancelRequested }, m, o, cb),
         { totalMs },
       );
       this.#log.warn("activity failed", { ...fields, type: failure.type, error: failure.message, willRetry });

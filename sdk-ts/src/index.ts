@@ -5,22 +5,27 @@ export {
   type ListOptions,
   type RunInfo,
   type RunStatus,
+  type SignalArguments,
+  type SignalOptions,
   type StartOptions,
 } from "./client.js";
-export type { WorkflowContext } from "./context.js";
+export type { Saga, WorkflowContext } from "./context.js";
 export {
   activity,
+  signal,
   workflow,
   type ActivityContext,
   type ActivityDefinition,
   type ActivityOptions,
   type RetryOptions,
+  type SignalDefinition,
   type WorkflowDefinition,
 } from "./define.js";
 export { toMilliseconds, type Duration } from "./duration.js";
 export {
   ActivityError,
   CancelledError,
+  CompensationError,
   DeterminismError,
   EstafetError,
   NondeterminismError,
@@ -33,6 +38,7 @@ export {
   type ActivityErrorOptions,
   type TimeoutKind,
 } from "./errors.js";
+export type { RecordedEvent, RecordedHistory } from "./history-file.js";
 export { MAX_PAYLOAD_BYTES } from "./payload.js";
 export type { ConnectionOptions } from "./rpc.js";
 export { Worker, type Logger, type WorkerOptions, type WorkerStep } from "./worker.js";

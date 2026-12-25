@@ -1,12 +1,14 @@
-import type { WorkflowContext } from "./context.js";
+import type { Saga, WorkflowContext } from "./context.js";
 import {
   toWireOptions,
   type ActivityDefinition,
   type ActivityOptions,
   type AnyWorkflow,
   type InputAndOptions,
+  type SignalDefinition,
 } from "./define.js";
-import { EstafetError, NondeterminismError, type DeterminismError } from "./errors.js";
+import { toMilliseconds, type Duration } from "./duration.js";
+import { CancelledError, CompensationError, EstafetError, NondeterminismError } from "./errors.js";
 import type { HistoryEvent } from "./gen/estafet/v1/history.js";
 import type { Command } from "./gen/estafet/v1/worker.js";
 import { workflowScope, type GuardedExecution, type WorkflowScope } from "./guards.js";
@@ -24,6 +26,8 @@ export interface DecisionResult {
   commands: Command[];
   /** Activities that the code started but did not wait for. They are dropped when the run closes. */
   abandonedActivities: string[];
+  /** What the code is waiting for now, in words. */
+  waitingFor: string[];
 }
 
 /**
@@ -42,11 +46,15 @@ export async function decide(
   for (const round of splitRounds(history, startedAt)) {
     const decisions = await execution.play(round);
     if (!round.recorded) {
-      return { commands: decisions.map((command) => ({ command })), abandonedActivities: execution.abandonedActivities() };
+      return {
+        commands: decisions.map((command) => ({ command })),
+        abandonedActivities: execution.abandonedActivities(),
+        waitingFor: execution.waitingFor(),
+      };
     }
     compare(round.recorded, decisions);
   }
-  return { commands: [], abandonedActivities: [] };
+  return { commands: [], abandonedActivities: [], waitingFor: [] };
 }
 
 function compare(recorded: NonNullable<Round["recorded"]>, decisions: readonly Decision[]): void {
@@ -68,6 +76,20 @@ interface PendingActivity {
   reject(error: Error): void;
 }
 
+/** A call of sleep() or waitForSignal() that has not ended yet. */
+interface Waiter {
+  /** Undefined for sleep(). */
+  signalName: string | undefined;
+  /** Undefined if it waits without a limit. */
+  timerId: number | undefined;
+  shielded: boolean;
+  resolve(value: unknown): void;
+  reject(error: Error): void;
+}
+
+/** More than a run can do with its 10,000 events. Only a loop that ignores the cancellation gets here. */
+const MAX_INTERRUPTIONS = 10_000;
+
 type Outcome = Extract<Decision, { $case: "completeRun" | "failRun" | "confirmCancel" }>;
 
 /** The state of one replay of one run. */
@@ -77,11 +99,18 @@ class Execution implements WorkflowContext, GuardedExecution {
   readonly #definition: AnyWorkflow;
   readonly #random: SeededRandom;
   readonly #activities = new Map<number, PendingActivity>();
+  /** In the order of the calls: the first one gets the next signal. */
+  readonly #waiters = new Set<Waiter>();
+  /** Signals that nobody has asked for yet, by name. */
+  readonly #signals = new Map<string, unknown[]>();
   #decisions: Decision[] = [];
   #lastActivityId = 0;
+  #lastTimerId = 0;
+  #cancelRequested = false;
+  #interruptions = 0;
   #now = 0;
   #outcome: Outcome | undefined;
-  #violation: DeterminismError | undefined;
+  #violation: EstafetError | undefined;
 
   constructor(definition: AnyWorkflow, run: RunIdentity) {
     this.#definition = definition;
@@ -114,13 +143,23 @@ class Execution implements WorkflowContext, GuardedExecution {
     return this.#outcome ? [...this.#activities.values()].map((a) => a.name) : [];
   }
 
-  reportViolation(error: DeterminismError): void {
+  waitingFor(): string[] {
+    if (this.#outcome) return [];
+    return [
+      ...[...this.#activities.values()].map((a) => `activity ${a.name}`),
+      ...[...this.#waiters].map((w) => (w.signalName === undefined ? "a timer" : `signal ${w.signalName}`)),
+    ];
+  }
+
+  reportViolation(error: EstafetError): void {
     this.#violation ??= error;
   }
 
   // ---- WorkflowContext ----
 
   activity<I, O>(definition: ActivityDefinition<I, O>, ...args: InputAndOptions<I, ActivityOptions>): Promise<O> {
+    const scope = currentScope();
+    if (this.#isInterrupted(scope)) return this.#interrupt();
     const [input, overrides] = args;
     const options = { ...definition.options, ...overrides, retry: { ...definition.options.retry, ...overrides?.retry } };
     const wireOptions = toWireOptions(options);
@@ -134,7 +173,7 @@ class Execution implements WorkflowContext, GuardedExecution {
         taskQueue: options.taskQueue ?? "",
         input: payload,
         options: wireOptions,
-        shielded: currentScope().shielded,
+        shielded: scope.shielded,
       },
     });
     return pending<O>((resolve, reject) => {
@@ -147,6 +186,44 @@ class Execution implements WorkflowContext, GuardedExecution {
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failed) throw failed.reason;
     return results.map((r) => (r as PromiseFulfilledResult<unknown>).value) as { -readonly [K in keyof T]: Awaited<T[K]> };
+  }
+
+  sleep(duration: Duration): Promise<void> {
+    return this.#wait<undefined>(undefined, toMilliseconds(duration));
+  }
+
+  waitForSignal<T>(signal: SignalDefinition<T>, options?: { timeout: Duration }): Promise<T> {
+    const timeoutMs = options && toMilliseconds(options.timeout);
+    // The overloads in WorkflowContext say that the result can be undefined if there is a timeout.
+    return this.#wait<T>(signal.name, timeoutMs);
+  }
+
+  pollSignal<T>(signal: SignalDefinition<T>): T | undefined {
+    currentScope();
+    return this.#signals.get(signal.name)?.shift() as T | undefined;
+  }
+
+  shield<T>(steps: () => Promise<T>): Promise<T> {
+    return workflowScope.run({ ...currentScope(), shielded: true }, async () => steps());
+  }
+
+  saga(): Saga {
+    const compensations: (() => Promise<unknown>)[] = [];
+    return {
+      add: (compensation) => void compensations.push(compensation),
+      compensate: () =>
+        this.shield(async () => {
+          const errors: unknown[] = [];
+          for (let undo = compensations.pop(); undo; undo = compensations.pop()) {
+            try {
+              await undo();
+            } catch (error) {
+              errors.push(error);
+            }
+          }
+          if (errors.length > 0) throw new CompensationError(errors);
+        }),
+    };
   }
 
   now(): number {
@@ -164,7 +241,47 @@ class Execution implements WorkflowContext, GuardedExecution {
   // ---- Replay ----
 
   #isWaiting(): boolean {
-    return this.#activities.size > 0;
+    return this.#activities.size > 0 || this.#waiters.size > 0;
+  }
+
+  #isInterrupted(scope: WorkflowScope): boolean {
+    return this.#cancelRequested && !scope.shielded;
+  }
+
+  /** The answer to a call that would start something new in a cancelled run. */
+  #interrupt(): Promise<never> {
+    if (++this.#interruptions > MAX_INTERRUPTIONS) {
+      // A loop that catches the error and calls again never waits for anything, so it would block the worker for good.
+      this.reportViolation(
+        new EstafetError(
+          `Workflow "${this.#definition.name}" was cancelled, but it goes on in a loop. Let the CancelledError leave the loop.`,
+        ),
+      );
+      return new Promise(() => undefined);
+    }
+    return pending((_, reject) => reject(new CancelledError(CANCELLED)));
+  }
+
+  /** Waits for a signal, for a timer, or for whichever comes first in the history. */
+  #wait<T>(signalName: string | undefined, timeoutMs: number | undefined): Promise<T> {
+    const scope = currentScope();
+    if (this.#isInterrupted(scope)) return this.#interrupt();
+    const arrived = signalName === undefined ? undefined : this.#signals.get(signalName);
+    if (arrived && arrived.length > 0) return Promise.resolve(arrived.shift() as T);
+    let timerId: number | undefined;
+    if (timeoutMs !== undefined) {
+      timerId = ++this.#lastTimerId;
+      this.#decide({ $case: "startTimer", value: { timerId, durationMs: timeoutMs } });
+    }
+    return pending<T>((resolve, reject) => {
+      this.#waiters.add({ signalName, timerId, shielded: scope.shielded, resolve, reject });
+    });
+  }
+
+  /** Ends a wait before its timer has fired. */
+  #release(waiter: Waiter): void {
+    this.#waiters.delete(waiter);
+    if (waiter.timerId !== undefined) this.#decide({ $case: "cancelTimer", value: { timerId: waiter.timerId } });
   }
 
   /** Adds a decision. Code that keeps running after the workflow function has returned has no say any more. */
@@ -186,6 +303,46 @@ class Execution implements WorkflowContext, GuardedExecution {
         activity?.reject(toActivityError(a.value.failure, activity.name, a.value.attempt));
         break;
       }
+      case "activityCancelled": {
+        const activity = this.#settle(a.value.activityId);
+        if (!activity) break;
+        const { lastFailure } = a.value;
+        // The failure of the last attempt matters: after a timeout, for example, the activity may have had an effect.
+        const cause = lastFailure && { cause: toActivityError(lastFailure, activity.name, undefined) };
+        activity.reject(new CancelledError(`Activity "${activity.name}" was cancelled together with its run`, cause));
+        break;
+      }
+      case "timerFired": {
+        // If the wait has already ended, its signal has a lower event number: the signal has won.
+        const waiter = [...this.#waiters].find((w) => w.timerId === a.value.timerId);
+        if (waiter) {
+          this.#waiters.delete(waiter);
+          waiter.resolve(undefined);
+        }
+        break;
+      }
+      case "signalReceived": {
+        const { signalName, payload } = a.value;
+        // Other clients may send signals without a payload. undefined is reserved for "no signal".
+        const value = payload.length === 0 ? true : decode(payload);
+        const waiter = [...this.#waiters].find((w) => w.signalName === signalName);
+        if (waiter) {
+          this.#release(waiter);
+          waiter.resolve(value);
+        } else {
+          const queue = this.#signals.get(signalName);
+          if (queue) queue.push(value);
+          else this.#signals.set(signalName, [value]);
+        }
+        break;
+      }
+      case "runCancelRequested":
+        this.#cancelRequested = true;
+        for (const waiter of [...this.#waiters].filter((w) => !w.shielded)) {
+          this.#release(waiter);
+          waiter.reject(new CancelledError(CANCELLED));
+        }
+        break;
     }
   }
 
@@ -207,7 +364,11 @@ class Execution implements WorkflowContext, GuardedExecution {
         };
       })
       .catch((error: unknown) => {
-        this.#outcome ??= { $case: "failRun", value: { failure: toFailure(error) } };
+        // Only the cancellation itself ends the run as cancelled. If a compensation fails, that must be visible.
+        this.#outcome ??=
+          this.#cancelRequested && error instanceof CancelledError
+            ? { $case: "confirmCancel", value: {} }
+            : { $case: "failRun", value: { failure: toFailure(error) } };
       });
   }
 }
@@ -223,6 +384,8 @@ function currentScope(): WorkflowScope {
   if (!scope) throw new EstafetError("ctx can only be used by the workflow it was given to, while that workflow is running");
   return scope;
 }
+
+const CANCELLED = "The run was asked to stop";
 
 /** A promise that does not crash the process if it rejects before the workflow waits for it. */
 function pending<T>(setup: (resolve: (value: T) => void, reject: (error: Error) => void) => void): Promise<T> {

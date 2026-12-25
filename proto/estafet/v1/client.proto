@@ -164,13 +164,15 @@ message GetHistoryResponse {
 message SignalRunRequest {
   RunRef run = 1;
   string signal_name = 2;
-  // Required. Senders that may repeat a signal must repeat the same signal_id.
+  // Required. Senders that may repeat a signal must repeat the same signal_id. It is unique among all runs with the same
+  // workflow_id, so a repeated signal does not reach the next run of that workflow_id.
   string signal_id = 3;
   // JSON.
   bytes payload = 4;
 }
 
 message SignalRunResponse {
+  // The run that has the signal in its history.
   string run_id = 1;
   // True when the signal_id was already known.
   bool duplicate = 2;
