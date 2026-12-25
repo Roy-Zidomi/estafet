@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true },
-  "include": ["test", "vitest.config.ts", "../../sdk-ts/test/support/postgres.ts"]
+  "include": ["test", "vitest.config.ts"]
 }

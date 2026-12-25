@@ -6,12 +6,11 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import pg from "pg";
-import { inject } from "vitest";
 
 import { Client, Worker, type Logger, type WorkerOptions } from "../../src/index.js";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const API_KEY = "test-key";
+export const API_KEY = "test-key";
 
 /** A process that writes JSON log lines. Its output is shown when a test fails. */
 export class Process {
@@ -68,7 +67,7 @@ export class Cluster {
   ) {}
 
   static async create(servers = 1, options: ServerOptions = {}): Promise<Cluster> {
-    const admin = inject("postgresUrl");
+    const admin = postgresUrl();
     const name = `e2e_${randomBytes(8).toString("hex")}`;
     const connection = new pg.Client({ connectionString: admin });
     await connection.connect();
@@ -184,11 +183,18 @@ export class Cluster {
     this.#client?.close();
     await Promise.all(this.#processes.map((p) => p.kill()));
     await this.db.end();
-    const connection = new pg.Client({ connectionString: inject("postgresUrl") });
+    const connection = new pg.Client({ connectionString: postgresUrl() });
     await connection.connect();
     await connection.query(`DROP DATABASE ${new URL(this.databaseUrl).pathname.slice(1)} WITH (FORCE)`);
     await connection.end();
   }
+}
+
+/** Set by postgres.ts, or by a developer who has a server for tests. */
+function postgresUrl(): string {
+  const url = process.env.ESTAFET_TEST_DATABASE_URL;
+  if (!url) throw new Error("ESTAFET_TEST_DATABASE_URL is not set: the global setup of the tests did not run");
+  return url;
 }
 
 /** Waits until a process has written this text. */
@@ -203,8 +209,10 @@ export async function waitForOutput(process: Process, text: string): Promise<voi
 }
 
 // Below the ports that the system hands out for outgoing connections. Otherwise somebody could take the port of a server
-// while it is down. Test files that run at the same time have different pool ids.
-let nextPort = 10_000 + 500 * Number(process.env.VITEST_POOL_ID ?? 0);
+// while it is down. Every test suite has its own first port, and the processes of a test runner are numbered.
+let nextPort =
+  Number(process.env.ESTAFET_TEST_FIRST_PORT ?? 10_000) +
+  500 * Number(process.env.VITEST_POOL_ID ?? process.env.TEST_PARALLEL_INDEX ?? 0);
 
 export async function freePort(): Promise<number> {
   for (;;) {
