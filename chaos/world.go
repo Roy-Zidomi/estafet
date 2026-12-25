@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Roy-Zidomi/estafet/chaos/check"
+	"github.com/Roy-Zidomi/estafet/internal/lab"
 )
 
 const apiKey = "chaos"
@@ -30,9 +31,9 @@ type World struct {
 	size     Size
 	dir      string
 	log      *os.File
-	postgres *Postgres
+	postgres *lab.Postgres
 
-	processes map[string]*Process
+	processes map[string]*lab.Process
 	links     map[string][]*Proxy // the network of a worker or a server
 	addresses []string            // of the servers, without a proxy
 	metrics   []string
@@ -54,9 +55,9 @@ func NewWorld(ctx context.Context, size Size, seed uint64, dir string) (*World, 
 	}
 	w := &World{
 		size: size, dir: dir, log: log, started: time.Now(),
-		processes: map[string]*Process{}, links: map[string][]*Proxy{}, faults: map[string]int{},
+		processes: map[string]*lab.Process{}, links: map[string][]*Proxy{}, faults: map[string]int{},
 	}
-	if w.postgres, err = StartPostgres(ctx); err != nil {
+	if w.postgres, err = lab.StartPostgres(ctx); err != nil {
 		return nil, err
 	}
 	if err := w.start(ctx, seed); err != nil {
@@ -71,10 +72,8 @@ func (w *World) start(ctx context.Context, seed uint64) error {
 	if err != nil {
 		return err
 	}
-	migrate := exec.CommandContext(ctx, "bin/estafet", "migrate")
-	migrate.Env = append(os.Environ(), "ESTAFET_DATABASE_URL="+databaseURL(database))
-	if out, err := migrate.CombinedOutput(); err != nil {
-		return fmt.Errorf("migrate: %w\n%s", err, out)
+	if err := lab.Migrate(ctx, "bin/estafet", database); err != nil {
+		return err
 	}
 	db, err := w.postgres.Connect(ctx)
 	if err != nil {
@@ -85,7 +84,7 @@ func (w *World) start(ctx context.Context, seed uint64) error {
 		return fmt.Errorf("flight recorder: %w", err)
 	}
 
-	ports, err := freePorts(2*w.size.Servers + 2)
+	ports, err := lab.FreePorts(2*w.size.Servers + 2)
 	if err != nil {
 		return err
 	}
@@ -100,7 +99,7 @@ func (w *World) start(ctx context.Context, seed uint64) error {
 		w.addresses = append(w.addresses, api)
 		w.metrics = append(w.metrics, "http://"+metrics+"/metrics")
 		if err := w.add(name, "bin/estafet", []string{"serve"},
-			"ESTAFET_DATABASE_URL="+databaseURL(link.Address()), "ESTAFET_API_KEYS="+apiKey,
+			"ESTAFET_DATABASE_URL="+lab.DatabaseURL(link.Address()), "ESTAFET_API_KEYS="+apiKey,
 			"ESTAFET_LISTEN="+api, "ESTAFET_METRICS_LISTEN="+metrics, "ESTAFET_WORKFLOW_TASK_LEASE=5s"); err != nil {
 			return err
 		}
@@ -151,8 +150,8 @@ func (w *World) add(name, path string, args []string, env ...string) error {
 	if err != nil {
 		return err
 	}
-	p := &Process{name: name, path: path, args: args, env: env, log: log}
-	p.died = func(name string, err error) {
+	p := &lab.Process{Name: name, Path: path, Args: args, Env: env, Log: log}
+	p.Died = func(name string, err error) {
 		// Nobody has killed it, so this is a bug. Start it again, as any supervisor does, and report it in the end.
 		w.problem("%s ended on its own: %v", name, err)
 		if err := p.Start(); err != nil {
@@ -164,16 +163,9 @@ func (w *World) add(name, path string, args []string, env ...string) error {
 }
 
 func (w *World) waitUntilReady(ctx context.Context) error {
-	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
-	defer stop()
 	for _, url := range append([]string{w.shop + "/siap", w.services + "/siap"}, w.metrics...) {
-		for {
-			if code, err := call(ctx, http.MethodGet, url, "", nil, nil); err == nil && code == http.StatusOK {
-				break
-			}
-			if err := sleepUntil(ctx, time.Now().Add(50*time.Millisecond)); err != nil {
-				return fmt.Errorf("%s does not answer: %w", url, err)
-			}
+		if err := lab.WaitForOK(ctx, url, 30*time.Second); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -365,7 +357,7 @@ func (w *World) Stop() {
 func (w *World) Close() {
 	for _, process := range w.processes {
 		process.Kill()
-		_ = process.log.Close()
+		_ = process.Log.Close()
 	}
 	for _, links := range w.links {
 		for _, link := range links {
@@ -376,25 +368,6 @@ func (w *World) Close() {
 		fmt.Fprintln(os.Stderr, "remove PostgreSQL:", err)
 	}
 	_ = w.log.Close()
-}
-
-// freePorts finds addresses below the range that the system uses for outgoing connections. Otherwise somebody could take
-// the port of a server while it is down.
-func freePorts(n int) ([]string, error) {
-	var addresses []string
-	for port := 20_000 + os.Getpid()%50*200; len(addresses) < n && port < 32_000; port++ {
-		address := fmt.Sprintf("127.0.0.1:%d", port)
-		listener, err := net.Listen("tcp", address)
-		if err != nil {
-			continue
-		}
-		_ = listener.Close()
-		addresses = append(addresses, address)
-	}
-	if len(addresses) < n {
-		return nil, errors.New("no free ports")
-	}
-	return addresses, nil
 }
 
 func port(address string) string {

@@ -1,11 +1,14 @@
 //go:build unix
 
-package main
+package lab
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -13,13 +16,13 @@ import (
 
 // Process is a program that can be killed and started again.
 type Process struct {
-	name string
-	path string
-	args []string
-	env  []string
-	log  *os.File
-	// Called when it ends although nobody has asked for it.
-	died func(name string, err error)
+	Name string
+	Path string
+	Args []string
+	Env  []string // in addition to the environment of this process
+	Log  *os.File
+	// Died is called when the program ends although nobody has asked for it.
+	Died func(name string, err error)
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
@@ -36,13 +39,13 @@ func (p *Process) Start() error {
 	if p.wanted {
 		return nil
 	}
-	cmd := exec.Command(p.path, p.args...) //nolint:gosec // our own programs
-	cmd.Env = append(os.Environ(), p.env...)
-	cmd.Stdout, cmd.Stderr = p.log, p.log
+	cmd := exec.Command(p.Path, p.Args...) //nolint:gosec // our own programs
+	cmd.Env = append(os.Environ(), p.Env...)
+	cmd.Stdout, cmd.Stderr = p.Log, p.Log
 	p.started++
-	_, _ = fmt.Fprintf(p.log, "--- %s start %d\n", time.Now().Format(time.RFC3339Nano), p.started)
+	_, _ = fmt.Fprintf(p.Log, "--- %s start %d\n", time.Now().Format(time.RFC3339Nano), p.started)
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start %s: %w", p.name, err)
+		return fmt.Errorf("start %s: %w", p.Name, err)
 	}
 	exited := make(chan struct{})
 	p.cmd, p.exited, p.wanted = cmd, exited, true
@@ -57,7 +60,7 @@ func (p *Process) Start() error {
 		p.mu.Unlock()
 		close(exited)
 		if unexpected {
-			p.died(p.name, err)
+			p.Died(p.Name, err)
 		}
 	}()
 	return nil
@@ -87,7 +90,7 @@ func (p *Process) end(signal syscall.Signal, within time.Duration) error {
 	case <-time.After(within):
 		_ = cmd.Process.Kill()
 		<-exited
-		return fmt.Errorf("%s did not stop within %s", p.name, within)
+		return fmt.Errorf("%s did not stop within %s", p.Name, within)
 	}
 }
 
@@ -103,4 +106,32 @@ func (p *Process) signal(signal syscall.Signal) {
 	if p.wanted {
 		_ = p.cmd.Process.Signal(signal)
 	}
+}
+
+// CPU returns how much processor time the running program has used so far. It works on Linux only.
+func (p *Process) CPU() (time.Duration, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.wanted {
+		return 0, fmt.Errorf("%s is not running", p.Name)
+	}
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", p.cmd.Process.Pid))
+	if err != nil {
+		return 0, err
+	}
+	// The second field is the name of the program in parentheses, and may contain spaces. See proc_pid_stat(5).
+	fields := bytes.Fields(stat[bytes.LastIndexByte(stat, ')')+1:])
+	if len(fields) < 13 {
+		return 0, errors.New("unknown format of /proc/pid/stat")
+	}
+	var ticks int64
+	for _, field := range fields[11:13] { // utime and stime
+		n, err := strconv.ParseInt(string(field), 10, 64)
+		if err != nil {
+			return 0, err
+		}
+		ticks += n
+	}
+	const ticksPerSecond = 100 // the same on every architecture that Go runs on
+	return time.Duration(ticks) * time.Second / ticksPerSecond, nil
 }
