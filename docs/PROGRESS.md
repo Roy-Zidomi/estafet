@@ -10,7 +10,7 @@ Berkas ini dibaca pertama kali bila pengerjaan terputus. Isinya: yang sudah sele
 | 3. Timer, signal, pembatalan, kompensasi | selesai | 25 timer selamat dari matinya semua server; 60 balapan signal dan timer, masing-masing 1.000 replay, hasilnya selalu sama |
 | 4. Tiket bus dan dashboard | selesai | Tujuh kasus lulus sebagai tes otomatis, dan `make demo` berhasil dari clone baru GitHub dalam 1 menit 58 detik |
 | 5. Kekacauan dan beban | selesai | 15.000 pesanan di 3 seed dengan 266 gangguan: 0 pelanggaran. Tanpa fencing: 15 pelanggaran terdeteksi |
-| 6. Siap portofolio | berjalan | |
+| 6. Siap portofolio | selesai | Setiap perintah README berhasil dari clone GitHub baru di folder kosong |
 
 ## Lingkungan kerja
 
@@ -173,4 +173,20 @@ Yang dipelajari:
   dijalankan ulang dengan `fsync` menyala, dan alatnya sekarang menolak berjalan tanpanya.
 - Penerusan port Docker Desktop menambah 1 ms per bolak-balik. Tanpa pemeriksaan itu, yang terukur adalah Docker.
 
-Langkah berikutnya: Tahap 6, yaitu README, CI, skrip demo, dan gerbang dari clone baru.
+## Tahap 6: Siap portofolio
+
+Selesai: README, [CHAOS.md](CHAOS.md), [BENCHMARK.md](BENCHMARK.md), [BELAJAR.md](BELAJAR.md), CI di GitHub Actions, dan skrip demo `make demo-crash`.
+
+Gerbang, dijalankan di dev container dari clone GitHub baru di folder kosong:
+
+| Perintah | Hasil |
+| --- | --- |
+| `make build`, `make lint` | berhasil |
+| `make test` | berhasil: semua paket Go, 127 tes SDK, 20 tes tiket, 20 tes dashboard |
+| `make chaos` | 300 pesanan, 11 gangguan, 0 pelanggaran |
+| `make bench` | berhasil; 161 workflow per detik dengan 100 terbuka, saat satu commit memakan 0,8 ms |
+| `make demo`, `make demo-crash`, `make demo-stop` | berhasil; tiket dipanggil 2 kali, terbit 1 kali |
+| Langkah README tanpa `make` | berhasil |
+
+CI menemukan dua tes yang bergantung pada kecepatan mesin: batas waktu 5 detik untuk 3.000 pesanan acak, dan jeda tetap 300 ms sebelum server
+dimatikan. Keduanya diperbaiki tanpa mengurangi yang diperiksa.
