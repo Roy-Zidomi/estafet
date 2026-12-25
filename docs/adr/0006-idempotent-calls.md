@@ -17,14 +17,15 @@ Option 2.
 | Call | Key | Where it is stored |
 | --- | --- | --- |
 | `StartRun` | `request_id`, generated once per logical call by the SDK | `runs.start_request_id` |
-| `SignalRun` | `signal_id`, chosen by the sender | `signals` |
+| `SignalRun` | `signal_id`, chosen by the sender, valid for all runs with the same `workflow_id` | `signals` |
 | `CancelRun` | the run itself | `runs.cancel_requested` |
-| `CompleteWorkflowTask` | `lease_token` | payload of `WorkflowTaskCompleted` |
-| `CompleteActivityTask`, final `FailActivityTask` | `lease_token` | payload of the result event |
+| `CompleteWorkflowTask` | `lease_token` | column `lease_token` of `WorkflowTaskCompleted` |
+| `CompleteActivityTask`, final `FailActivityTask` | `lease_token` | column `lease_token` of the result event |
 | `FailActivityTask` with a retry | `lease_token` | `tasks.previous_lease_token` |
 
 Duplicates are checked before the state of the run. A payment provider that repeats a notification after the order has closed gets
-"success, already recorded" and not "the run is closed".
+"success, already recorded" and not "the run is closed". The same holds if a new run with the same `workflow_id` has started since then:
+the old signal is recognised and does not reach the new run.
 
 ## Consequences
 

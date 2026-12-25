@@ -28,9 +28,14 @@ Option 2, plus `ctx.shield` for the parts that must not be interrupted at all.
 - An activity that is queued or waiting for its next retry is cancelled by the server right away.
 - After that, every `ctx` call throws `CancelledError`, except inside `ctx.shield` and inside `saga.compensate`, which uses it.
 - Activities scheduled inside a shield are never cancelled by the server.
+- The `CancelledError` of an activity has the failure of its last attempt as its `cause`. "It timed out" and "it never started" call for
+  different clean-up.
+- If a compensation fails, the run ends as `failed`, not as `cancelled`. Somebody has to look at it.
 
 ## Consequences
 
+- A loop that catches the `CancelledError` and calls `ctx` again would never wait for anything, and it would block all other runs of the
+  worker. The SDK stops such a loop after 10,000 calls and fails the workflow task with a message.
 - "Cancel" is a request. The run closes when its compensations are done, and it closes as `cancelled` only if the code lets the
   `CancelledError` through.
 - An activity whose failure does not prove that nothing happened (a timeout, for example) still needs either a shield or an idempotent

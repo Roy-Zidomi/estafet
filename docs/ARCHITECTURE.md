@@ -62,10 +62,12 @@ erDiagram
         text status "running, completed, failed, cancelled"
         bigint next_event_id
         boolean cancel_requested
+        text cancel_reason
         json input
         json result
         json failure
         text start_request_id "makes StartRun retryable"
+        text trace_context "one run is one trace"
         timestamptz created_at
         timestamptz closed_at
     }
@@ -74,6 +76,7 @@ erDiagram
         bigint event_id PK "1, 2, 3, ... at most 10000"
         text type
         json payload
+        uuid lease_token "makes reports of workers retryable"
         timestamptz created_at
     }
     tasks {
@@ -112,6 +115,9 @@ Constraints that carry part of the correctness argument:
 | `tasks`: unique `(run_id) WHERE kind = 'workflow'` | At most one open workflow task per run |
 | `tasks`: unique `(run_id, activity_id) WHERE kind = 'activity'` | An activity is queued once |
 | `signals`: primary key `(run_id, signal_id)` | A signal is recorded once (M-08) |
+
+Signal ids are unique among all runs with the same `workflow_id`. No constraint is needed for that: only the open run accepts signals,
+there is at most one, and the check for known ids runs under its lock.
 
 A finished task is deleted: `tasks` holds open work only, and the outcome lives in the history.
 
@@ -228,6 +234,29 @@ stateDiagram-v2
 - **Retry delay** is `min(max_interval, initial_interval * coefficient^(attempt-1))`, multiplied by a random factor between 0.5 and 1.
 - **Idempotency key**: `<run_id>:<activity_id>`, identical for every attempt.
 
+### When the run is cancelled
+
+| State of the activity | What happens |
+| --- | --- |
+| Queued, or waiting for a retry | Cancelled at once: `ActivityCancelled`, with the failure of the last attempt if there was one |
+| Running, and it succeeds | `ActivityCompleted`. The code gets the result and can undo it. |
+| Running, and it stops because its heartbeat told it to, or it fails or times out with attempts left | `ActivityCancelled` with that failure. There is no retry. |
+| Running, and it fails for good | `ActivityFailed` |
+| Scheduled by a worker that did not know about the cancellation yet | `ActivityScheduled` followed by `ActivityCancelled`. It never starts. |
+| Scheduled inside `ctx.shield`, for example a compensation | Not affected at all |
+
+The code always learns how a started step ended, because that decides what has to be undone. See [ADR 0004](adr/0004-cancellation-at-safe-points.md).
+
+## Timers and signals
+
+- A timer is a row. Every server looks for due timers five times a second (`ESTAFET_SCAN_INTERVAL`), locks the run, checks the time again with the
+  PostgreSQL clock, and writes `TimerFired`.
+- `TimerStarted`, `TimerFired` and `TimerCancelled` can all exist for one timer: it may fire while a worker is just deciding to cancel it.
+  The code has already chosen by then, and replay ignores the late event.
+- Signals that nobody waits for are kept in the order of their arrival. `ctx.waitForSignal` takes the oldest one with that name.
+- Code that must not miss a late signal calls `ctx.pollSignal` before it returns. If one arrives after that check, the server refuses to
+  close the run, and the check runs again with the signal in view.
+
 ## Failure analysis
 
 "Before commit" means the process dies after the statements ran but before PostgreSQL made them durable. "After commit" means the
@@ -286,3 +315,7 @@ repeated. The effect happens once only if the outside system honours the idempot
 
 - Payloads: 1 MiB each (1,048,576 bytes): input, result, signal, heartbeat details.
 - History: 10,000 events per run. Reaching it fails the run with a message that says so; compensations do not run in that case.
+- Every round loads and replays the whole history, so the cost of a run grows with the square of its length. Long loops belong into
+  several runs.
+- A run that receives signals faster than it can decide cannot close, because there is always one that it has not seen. It goes on until
+  the signals pause or its history is full.

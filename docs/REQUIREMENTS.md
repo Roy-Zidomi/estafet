@@ -13,7 +13,7 @@ what is missing. `passing` means that all of it exists and was run.
 | J-1 | A run that the server has accepted is not lost. The success reply is sent only after the transaction is stored. | Crash the server before and after every commit; chaos test | partial: server crashes; chaos test comes in stage 5 |
 | J-2 | Each run has one history with contiguous event numbers: no gaps, no duplicates. | Concurrent writers on one run; chaos checker | partial: concurrent writers; chaos test comes in stage 5 |
 | J-3 | The result of an activity is recorded at most once, even if the activity ran more than once. | Concurrent completions; three servers and ten workers; chaos checker | partial: three servers, ten workers; chaos test comes in stage 5 |
-| J-4 | A timer does not fire early, and still fires after the servers were down. | Timing comparison; restart test; chaos checker | planned |
+| J-4 | A timer does not fire early, and still fires after the servers were down. | Timing comparison; restart test; chaos checker | partial: timing and restart; chaos test comes in stage 5 |
 | J-5 | A worker that has lost its lease cannot record a late result. | Stale token test; mutation run without the check | partial: stale tokens are rejected; mutation run comes in stage 5 |
 
 ## Engine
@@ -26,9 +26,9 @@ what is missing. `passing` means that all of it exists and was run.
 | M-04 | Completion with an old lease token is rejected | Go integration test | passing |
 | M-05 | Retries back off exponentially with jitter, stop at a maximum, and skip listed error types | Unit and integration tests | passing |
 | M-06 | A silent activity is treated as failed and retried: start-to-close, schedule-to-start, heartbeat | Go integration tests | passing |
-| M-07 | A timer that became due while all servers were down fires after a restart | End-to-end test | planned |
-| M-08 | A signal with a known `signal_id` is recorded once; a signal that arrives while a run is closing is not lost | Go integration and end-to-end tests | planned |
-| M-09 | A cancelled run stops at a safe point and its compensations run | SDK and end-to-end tests | planned |
+| M-07 | A timer that became due while all servers were down fires after a restart | End-to-end test | passing |
+| M-08 | A signal with a known `signal_id` is recorded once; a signal that arrives while a run is closing is not lost | Go integration and end-to-end tests | passing |
+| M-09 | A cancelled run stops at a safe point and its compensations run | SDK and end-to-end tests | passing |
 | M-10 | Servers can be added or killed without stopping runs | Three servers, kill one | passing |
 | M-11 | Payloads up to 1 MB and histories up to 10,000 events; violations give a clear message | Go integration tests | passing |
 
@@ -39,9 +39,9 @@ what is missing. `passing` means that all of it exists and was run.
 | S-01 | A workflow is an async function, and activity result types are inferred | Type tests | passing |
 | S-02 | Time, random numbers and UUIDs have the same value on every replay | Replay tests | passing |
 | S-03 | Code that does not match the history is rejected with the event number and the difference; the run continues after a fix | Replay and end-to-end tests | passing |
-| S-04 | Compensations run from last to first | SDK test | planned |
+| S-04 | Compensations run from last to first | SDK test | passing |
 | S-05 | On SIGTERM the worker finishes or releases its tasks | Process test | passing |
-| S-06 | Tests can skip time and replay a history file | SDK tests | planned |
+| S-06 | Tests can skip time and replay a history file | SDK tests; the same runs in memory and on a server give the same history | passing |
 
 ## Dashboard
 
