@@ -1,4 +1,5 @@
 import js from "@eslint/js";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -20,4 +21,5 @@ export default tseslint.config(
       "@typescript-eslint/unbound-method": "off",
     },
   },
+  { files: ["dashboard/src/**"], ...reactHooks.configs.flat.recommended },
 );

@@ -1,0 +1,669 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f9f9f9, #0b0b0b);
+  --surface: light-dark(#ffffff, #191919);
+  --ink: light-dark(#191919, #efefef);
+  --ink-2: light-dark(#666666, #9c9c9c);
+  --line: light-dark(#e7e7e7, #303030);
+  --line-strong: light-dark(#c2c2c2, #474747);
+  --blue: light-dark(#257de0, #338ced);
+  --link: light-dark(#1b64be, #6aabf1);
+  --good: #0aac23;
+  --critical: #dc3c3d;
+  --critical-ink: light-dark(#b42a2b, #f08a8a);
+  --critical-wash: light-dark(#fdf1f1, #2a1717);
+  --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+  --radius: 6px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font:
+    14px/1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+main:focus-visible {
+  outline: none;
+}
+
+.hidden,
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  padding: 8px 12px;
+  background: var(--surface);
+}
+
+.quiet,
+.note {
+  color: var(--ink-2);
+}
+
+.note {
+  display: block;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.number {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Frame */
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 52px;
+  padding: 0 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.logo {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.logo .next {
+  stroke: var(--blue);
+}
+
+#content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+}
+
+/* Controls */
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--page);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.plain,
+button.danger {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+button.danger {
+  color: var(--critical-ink);
+}
+
+dialog button.danger {
+  background: var(--critical-ink);
+  border-color: var(--critical-ink);
+  color: var(--page);
+}
+
+input:not([type="checkbox"]),
+select,
+textarea {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+textarea {
+  font-family: var(--mono);
+  font-size: 13px;
+  resize: vertical;
+}
+
+[aria-invalid="true"] {
+  border-color: var(--critical);
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-2);
+}
+
+label > * {
+  color: var(--ink);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wrong {
+  color: var(--critical-ink);
+}
+
+.wrong:empty,
+.message:empty {
+  display: none;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.filters label {
+  flex: 0 1 180px;
+}
+
+/* Lists */
+
+.results {
+  display: grid;
+  gap: 16px;
+}
+
+.results[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.scroll {
+  overflow-x: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 9px 14px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+
+thead th {
+  color: var(--ink-2);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+tbody tr + tr > * {
+  border-top: 1px solid var(--line);
+}
+
+th.number,
+td.number {
+  text-align: right;
+  white-space: nowrap;
+}
+
+tbody th {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.runs td {
+  white-space: nowrap;
+}
+
+.runs tbody th {
+  min-width: 200px;
+}
+
+/* The link covers the whole row for the mouse. */
+.runs tbody tr {
+  position: relative;
+}
+
+.runs tbody a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.runs tbody tr:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.more {
+  margin-bottom: 8px;
+}
+
+.pages {
+  display: flex;
+  gap: 24px;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.status svg {
+  flex: none;
+  fill: none;
+  stroke: var(--page);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.status circle {
+  fill: var(--line-strong);
+  stroke: none;
+}
+
+.status .solid {
+  fill: var(--page);
+}
+
+.status[data-state="completed"] circle {
+  fill: var(--good);
+}
+
+.status[data-state="failed"] circle {
+  fill: var(--critical);
+}
+
+.status[data-state="running"] circle {
+  fill: var(--blue);
+}
+
+.status:is([data-state="cancelled"], [data-state="waiting"], [data-state="received"]) circle {
+  fill: var(--ink-2);
+}
+
+/* One run */
+
+.back {
+  margin-bottom: -12px;
+}
+
+header.run {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 16px;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 8px;
+}
+
+.actions,
+.buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.panel,
+.problem {
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.panel > * + * {
+  margin-top: 8px;
+}
+
+.panel.failed,
+.problem {
+  background: var(--critical-wash);
+  border-color: color-mix(in srgb, var(--critical) 45%, transparent);
+}
+
+.panel ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel ul:empty {
+  display: none;
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.message {
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 24px;
+}
+
+.json {
+  max-height: 340px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font: 13px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Steps on a time axis: lanes, like on a running track */
+
+.steps th[scope="row"] {
+  min-width: 170px;
+  max-width: 320px;
+}
+
+.steps .track {
+  position: relative;
+  width: 45%;
+  min-width: 300px;
+  padding-right: 48px;
+}
+
+.axis,
+.lane {
+  position: relative;
+  display: block;
+  height: 21px;
+}
+
+.axis span {
+  position: absolute;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lane::before {
+  content: "";
+  position: absolute;
+  inset: 10px 0 auto;
+  border-top: 1px solid var(--line);
+}
+
+.bar,
+.mark {
+  position: absolute;
+  top: 5px;
+  height: 11px;
+  border-radius: 4px;
+  background: var(--ink-2);
+}
+
+.bar {
+  min-width: 4px;
+}
+
+.mark {
+  width: 11px !important;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.bar[data-kind="activity"] {
+  background: var(--ink);
+}
+
+.bar[data-kind="timer"] {
+  top: 8px;
+  height: 5px;
+}
+
+.bar[data-state="running"],
+.bar[data-state="waiting"] {
+  background: var(--blue);
+}
+
+.bar[data-state="failed"] {
+  background: var(--critical);
+}
+
+.events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.events li + li {
+  border-top: 1px solid var(--line);
+}
+
+.events summary {
+  display: grid;
+  grid-template-columns: 40px 90px minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.events summary:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.events summary .number {
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.events .detail {
+  margin-left: 10px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.events details > :not(summary) {
+  margin: 0 14px 12px 170px;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 24px;
+  margin: 0;
+}
+
+dt {
+  color: var(--ink-2);
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+code {
+  font: 13px var(--mono);
+}
+
+/* States of a page */
+
+.empty {
+  padding: 56px 24px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.empty > * + * {
+  margin-top: 8px;
+}
+
+.loading {
+  display: grid;
+  gap: 12px;
+}
+
+.bone {
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--line);
+}
+
+/* Dialogs and login */
+
+dialog {
+  width: min(520px, calc(100vw - 32px));
+  padding: 20px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+dialog form,
+.login form {
+  display: grid;
+  gap: 12px;
+}
+
+.buttons {
+  justify-content: end;
+  margin-top: 4px;
+}
+
+.login {
+  display: grid;
+  gap: 24px;
+  width: min(320px, calc(100vw - 32px));
+  margin: 18vh auto 0;
+}
+
+.login h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (width < 640px) {
+  .top,
+  #content {
+    padding-inline: 16px;
+  }
+
+  .events details > :not(summary) {
+    margin-left: 14px;
+  }
+}
