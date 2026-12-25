@@ -9,6 +9,8 @@ import { pembayaranDiterima, pesanTiket, refundTerlambat, type Pembayaran, type 
 
 const client = new Client(koneksi());
 const batasBayar = (process.env.BATAS_BAYAR ?? "15m") as Duration;
+/** A workflow id is only started once here. If a request comes again after the run has ended, it finds that run. */
+const requestId = "sekali";
 
 async function pesan(isi: Partial<Pesanan>): Promise<{ nomor: string; runId: string }> {
   const { perjalanan, kursi, telepon } = isi;
@@ -16,6 +18,7 @@ async function pesan(isi: Partial<Pesanan>): Promise<{ nomor: string; runId: str
   const nomor = isi.nomor ?? `BUS-${randomBytes(4).toString("hex")}`;
   const run = await client.start(pesanTiket, {
     workflowId: nomor,
+    requestId,
     taskQueue: TASK_QUEUE,
     input: { nomor, perjalanan, kursi, telepon, harga: isi.harga ?? 150_000, batasBayar: isi.batasBayar ?? batasBayar },
   });
@@ -32,6 +35,7 @@ async function terimaPembayaran(pembayaran: Pembayaran): Promise<void> {
     // Too late: the order is closed. The money goes back in a run of its own.
     await client.start(refundTerlambat, {
       workflowId: `refund-${pembayaran.id}`,
+      requestId,
       taskQueue: TASK_QUEUE,
       input: pembayaran,
     });

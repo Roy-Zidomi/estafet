@@ -1,6 +1,8 @@
 // The seven cases of the bus ticket example, with real processes and a real database.
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { TASK_QUEUE } from "../src/config.ts";
+import { refundTerlambat } from "../src/workflow.ts";
 import { Sistem } from "./sistem.ts";
 
 describe.concurrent("the bus ticket example", () => {
@@ -82,13 +84,29 @@ describe.concurrent("the bus ticket example", () => {
     const pembayaran = await sistem.bayarLangsung("K7");
     const refund = `refund-${pembayaran.id}`;
     await sistem.tunggu(async () => expect(await sistem.status(refund)).toMatchObject({ status: "completed" }));
-    // The payment service did not get the answer and reports the payment again. That starts a second refund run.
+
+    // The payment service did not get the answer and reports the payment again. The shop finds the refund that has ended.
+    const { client } = sistem.cluster;
     await sistem.laporkan(pembayaran);
-    await sistem.selesai(refund);
-    const { runs } = await sistem.cluster.client.list({ workflowId: refund });
-    expect(runs).toHaveLength(2);
+    expect((await client.list({ workflowId: refund })).runs).toHaveLength(1);
+
+    // The refund service does not rely on that: a second refund run calls it again, and no money moves.
+    const kedua = await client.start(refundTerlambat, { workflowId: refund, taskQueue: TASK_QUEUE, input: pembayaran });
+    await kedua.result({ timeoutMs: 20_000 });
+    expect((await client.list({ workflowId: refund })).runs).toHaveLength(2);
+    expect(await sistem.panggilan("K7", "pembayaran/refund")).toBe(2);
     expect((await sistem.efek("K7")).filter((e) => e === "pembayaran/refund")).toHaveLength(1);
     expect(await sistem.efek("K7")).not.toContain("tiket/terbitkan");
+  });
+
+  test("an order that is sent again after its end is not carried out again", async () => {
+    await sistem.pesan("K8", { batasBayar: "200ms" });
+    await sistem.selesai("K8");
+    const efek = await sistem.efek("K8");
+    await sistem.pesan("K8", { batasBayar: "200ms" });
+    expect(await sistem.status("K8")).toMatchObject({ status: "completed", hasil: { status: "kedaluwarsa" } });
+    expect((await sistem.cluster.client.list({ workflowId: "K8" })).runs).toHaveLength(1);
+    expect(await sistem.efek("K8")).toEqual(efek);
   });
 });
 

@@ -30,6 +30,12 @@ export interface StartOptions<I> {
   workflowId: string;
   taskQueue: string;
   input: I;
+  /**
+   * Identifies this start among all runs with the same workflowId. If a run was already started with this id, that run is
+   * returned, even after it has ended. Useful when a request can come in twice, for example from a customer who tries
+   * again. Default: a new id for every call.
+   */
+  requestId?: string;
 }
 
 export interface ClientOptions extends ConnectionOptions {
@@ -68,7 +74,7 @@ export class Client {
       taskQueue: options.taskQueue,
       input: encode(options.input, `The input of workflow "${definition.name}"`),
       // One id for all attempts of this call: a retry finds the run that an earlier attempt created.
-      requestId: randomUUID(),
+      requestId: options.requestId ?? randomUUID(),
     };
     const { runs } = this.connection;
     const response = await this.connection.callWithRetry<{ runId: string; created: boolean }>(

@@ -181,6 +181,20 @@ describe("signals", () => {
     expect(await run.signal(paid, 7, { signalId: "payment-7" })).toEqual({ runId: run.runId, duplicate: true });
     await expect(run.signal(paid, 8, { signalId: "payment-8" })).rejects.toBeInstanceOf(RunClosedError);
   });
+
+  test("J-1 a start that is repeated with the same requestId finds its run, even after the run has ended", async () => {
+    cluster.runWorker({ taskQueue: "start", workflows: [nap] });
+    const start = async (requestId?: string) =>
+      cluster.client.start(nap, { workflowId: "start", taskQueue: "start", input: { ms: 1 }, ...(requestId && { requestId }) });
+    const first = await start("order-1");
+    await first.result({ timeoutMs: 20_000 });
+    expect((await start("order-1")).runId).toBe(first.runId);
+    // Without a requestId, every call is a new request.
+    const second = await start();
+    expect(second.runId).not.toBe(first.runId);
+    await second.result({ timeoutMs: 20_000 });
+    expect((await start("order-1")).runId).toBe(first.runId);
+  });
 });
 
 describe("M-09 cancellation", () => {

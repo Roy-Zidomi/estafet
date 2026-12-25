@@ -115,6 +115,10 @@ const operasi: Record<string, (isi: Isi) => object> = {
 
 function catat(buku: Catatan[], berkas: string, baris: Catatan): void {
   buku.push(baris);
+  simpan(berkas, baris);
+}
+
+function simpan(berkas: string, baris: unknown): void {
   if (folder) appendFileSync(join(folder, berkas), JSON.stringify(baris) + "\n");
 }
 
@@ -195,16 +199,17 @@ function undian(langkah: string): [number, number] {
 
 /** Reads the logs after a restart. The services know everything again, and report all payments once more. */
 function pulihkan(dari: string): void {
-  const baca = (berkas: string): Catatan[] =>
+  const baca = <T>(berkas: string): T[] =>
     existsSync(join(dari, berkas))
       ? readFileSync(join(dari, berkas), "utf8")
           .split("\n")
           .filter((baris) => baris !== "")
-          .map((baris) => JSON.parse(baris) as Catatan)
+          .map((baris) => JSON.parse(baris) as T)
       : [];
   mkdirSync(dari, { recursive: true });
-  panggilan.push(...baca("panggilan.jsonl"));
-  for (const baris of baca("efek.jsonl")) {
+  for (const [pesanan, isi] of baca<[string, Perilaku]>("perilaku.jsonl")) perilaku.set(pesanan, isi);
+  panggilan.push(...baca<Catatan>("panggilan.jsonl"));
+  for (const baris of baca<Catatan>("efek.jsonl")) {
     operasi[baris.operasi]?.(baris.isi);
     jawaban.set(`${baris.operasi} ${baris.kunci}`, { nilai: baris.jawaban ?? {} });
     efek.push(baris);
@@ -226,7 +231,9 @@ await layani(port, {
     ]),
   ),
   "PUT /perilaku/:pesanan": async ({ params, isi }) => {
-    perilaku.set(params.pesanan ?? "", isi as Perilaku);
+    const { pesanan = "" } = params;
+    perilaku.set(pesanan, isi as Perilaku);
+    simpan("perilaku.jsonl", [pesanan, isi]);
   },
   "PUT /gangguan": async ({ isi }) => {
     gangguan = { ...gangguan, ...(isi as Partial<Gangguan>) };
