@@ -201,7 +201,7 @@ export class RunHandle<O> {
 
   /** All events of the run. */
   async history(): Promise<HistoryEvent[]> {
-    return fetchHistory(this.client.connection, this.ref, [], undefined, this.client.retry.totalMs);
+    return fetchHistory(this.client.connection, this.ref, [], undefined, this.client.retry);
   }
 }
 
@@ -211,7 +211,7 @@ export async function fetchHistory(
   run: RunRef,
   known: HistoryEvent[],
   upTo: number | undefined,
-  totalMs: number,
+  options: { totalMs: number; signal?: AbortSignal },
 ): Promise<HistoryEvent[]> {
   const events = [...known];
   for (;;) {
@@ -219,7 +219,7 @@ export async function fetchHistory(
     if (upTo !== undefined && afterEventId >= upTo) break;
     const page = await connection.callWithRetry<{ events: HistoryEvent[]; hasMore: boolean }>(
       (m, o, cb) => connection.runs.getHistory({ run, afterEventId, pageSize: 0 }, m, o, cb),
-      { totalMs },
+      options,
     );
     events.push(...page.events);
     if (!page.hasMore || page.events.length === 0) break;

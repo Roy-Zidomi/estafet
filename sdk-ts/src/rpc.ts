@@ -3,6 +3,7 @@ import { Channel, credentials, Metadata, status, type CallOptions, type ClientUn
 import { EstafetError, RunClosedError, RunNotFoundError, UnavailableError } from "./errors.js";
 import { ClientServiceClient } from "./gen/estafet/v1/client.js";
 import { WorkerServiceClient } from "./gen/estafet/v1/worker.js";
+import { withTraceContext } from "./tracing.js";
 
 export interface ConnectionOptions {
   /**
@@ -65,7 +66,7 @@ export class Connection {
         return;
       }
       const onAbort = (): void => call.cancel();
-      const call = start(this.#metadata, { deadline: Date.now() + timeoutMs }, (error, response) => {
+      const call = start(withTraceContext(this.#metadata), { deadline: Date.now() + timeoutMs }, (error, response) => {
         signal?.removeEventListener("abort", onAbort);
         if (error) reject(translate(error));
         else resolve(response);

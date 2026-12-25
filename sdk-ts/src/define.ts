@@ -45,6 +45,21 @@ export interface ActivityContext {
    * is what keeps the effect from happening twice.
    */
   readonly idempotencyKey: string;
+  /**
+   * Aborted when the result is not wanted any more: the time is up, the lease was lost, the run was cancelled, or the
+   * worker is shutting down. Pass it to fetch() and to everything else that can be stopped. An activity that ignores it
+   * keeps its slot in the worker until it returns.
+   *
+   * Only activities that send heartbeats learn about a cancelled run.
+   */
+  readonly signal: AbortSignal;
+  /** The details of the last heartbeat of an earlier attempt, for example how far it got. */
+  readonly lastHeartbeat: unknown;
+  /**
+   * Tells the server that this attempt is still alive. Needed at least once per `heartbeat` timeout, and cheap enough to
+   * call in a loop: the worker sends only as many as necessary.
+   */
+  heartbeat(details?: unknown): void;
 }
 
 export interface ActivityDefinition<I, O> {
