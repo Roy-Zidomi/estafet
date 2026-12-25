@@ -1,0 +1,10 @@
+# Shell scripts and Go sources must keep LF endings even when cloned on Windows,
+# otherwise the Docker images built from the clone would not run.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.woff2 binary
+
+server/gen/** linguist-generated=true
+sdk-ts/src/gen/** linguist-generated=true
+package-lock.json linguist-generated=true

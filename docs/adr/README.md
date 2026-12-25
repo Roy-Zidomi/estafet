@@ -1,0 +1,12 @@
+# Architecture decision records
+
+One file per decision that the requirements left open. Format: problem, options, decision, consequences.
+
+| No. | Decision |
+| --- | --- |
+| [0001](0001-decision-boundaries.md) | Record decision boundaries in the history |
+| [0002](0002-json-event-payloads.md) | Store event payloads as `json` text |
+| [0003](0003-lease-semantics.md) | A lease is a token plus an expiry, and both are enforced |
+| [0004](0004-cancellation-at-safe-points.md) | Cancellation takes effect at safe points |
+| [0005](0005-determinism-guards.md) | Guard determinism with async context, not with a sandbox |
+| [0006](0006-idempotent-calls.md) | Every mutating call can be retried |

@@ -1,0 +1,28 @@
+# Build output
+/bin/
+dist/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# Dependencies
+node_modules/
+
+# Test and run artefacts
+/chaos/out/
+/bench/out/
+coverage/
+test-results/
+playwright-report/
+*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
