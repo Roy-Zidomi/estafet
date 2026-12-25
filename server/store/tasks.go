@@ -215,6 +215,22 @@ func (t *RunTx) LockTask(ctx context.Context, taskID uuid.UUID) (*Task, error) {
 	return task, nil
 }
 
+// LockCancellableTasks reads and locks the activities of the run that a cancellation applies to.
+func (t *RunTx) LockCancellableTasks(ctx context.Context) ([]Task, error) {
+	rows, _ := t.tx.Query(ctx, "SELECT "+taskColumns+` FROM tasks
+		WHERE run_id = $1 AND kind = 'activity' AND NOT shielded ORDER BY activity_id FOR UPDATE`, t.Run.ID)
+	tasks, err := pgx.CollectRows(rows, pgx.RowToStructByName[Task])
+	if err != nil {
+		return nil, fmt.Errorf("lock tasks: %w", err)
+	}
+	return tasks, nil
+}
+
+// RequestTaskCancel lets the worker that holds the task know with its next heartbeat that the run is cancelled.
+func (t *RunTx) RequestTaskCancel(id uuid.UUID) {
+	t.writes.Queue("UPDATE tasks SET cancel_requested = true WHERE id = $1", id)
+}
+
 // EnsureWorkflowTask queues a workflow task unless the run already has one. An existing task is enough: if it is
 // still queued, the worker will read the new event; if it is leased, the server compares event numbers on completion.
 func (t *RunTx) EnsureWorkflowTask(lease time.Duration) {

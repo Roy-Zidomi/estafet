@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Roy-Zidomi/estafet/server/engine"
 	pb "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1"
@@ -47,6 +48,13 @@ func (s *clientService) DescribeRun(ctx context.Context, req *pb.DescribeRunRequ
 	resp := &pb.DescribeRunResponse{Run: runToProto(&run), Input: run.Input, Result: run.Result, Failure: failure}
 	if run.Status != store.StatusRunning {
 		return resp, nil
+	}
+	timers, err := s.engine.PendingTimers(ctx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range timers {
+		resp.PendingTimers = append(resp.PendingTimers, &pb.PendingTimer{TimerId: t.TimerID, FireAt: timestamppb.New(t.FireAt)})
 	}
 	tasks, err := s.engine.OpenTasks(ctx, run.ID)
 	if err != nil {
@@ -118,6 +126,30 @@ func (s *clientService) GetHistory(ctx context.Context, req *pb.GetHistoryReques
 		return nil, err
 	}
 	return &pb.GetHistoryResponse{Events: out, HasMore: more}, nil
+}
+
+func (s *clientService) SignalRun(ctx context.Context, req *pb.SignalRunRequest) (*pb.SignalRunResponse, error) {
+	ref, err := refFromProto(req.Run)
+	if err != nil {
+		return nil, err
+	}
+	runID, duplicate, err := s.engine.SignalRun(ctx, ref, req.SignalName, req.SignalId, req.Payload)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.SignalRunResponse{RunId: runID.String(), Duplicate: duplicate}, nil
+}
+
+func (s *clientService) CancelRun(ctx context.Context, req *pb.CancelRunRequest) (*pb.CancelRunResponse, error) {
+	ref, err := refFromProto(req.Run)
+	if err != nil {
+		return nil, err
+	}
+	runID, err := s.engine.CancelRun(ctx, ref, req.Reason)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.CancelRunResponse{RunId: runID.String()}, nil
 }
 
 func (s *clientService) WaitRun(ctx context.Context, req *pb.WaitRunRequest) (*pb.WaitRunResponse, error) {

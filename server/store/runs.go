@@ -33,6 +33,7 @@ type Run struct {
 	LastActivityID  int64           `db:"last_activity_id"`
 	LastTimerID     int64           `db:"last_timer_id"`
 	CancelRequested bool            `db:"cancel_requested"`
+	CancelReason    string          `db:"cancel_reason"`
 	Input           json.RawMessage `db:"input"`
 	Result          json.RawMessage `db:"result"`
 	Failure         json.RawMessage `db:"failure"`
@@ -43,7 +44,7 @@ type Run struct {
 }
 
 const runColumns = `id, workflow_id, workflow_type, task_queue, status, next_event_id, last_activity_id, last_timer_id,
-	cancel_requested, input, result, failure, start_request_id, trace_context, created_at, closed_at`
+	cancel_requested, cancel_reason, input, result, failure, start_request_id, trace_context, created_at, closed_at`
 
 // Event is a row of the history_events table.
 type Event struct {

@@ -24,6 +24,7 @@ type Metrics struct {
 	LateReports     *prometheus.CounterVec   // kind
 	DecisionsFailed *prometheus.CounterVec   // workflow_type
 	ClosesRefused   prometheus.Counter
+	TimerLag        prometheus.Histogram
 	RPCDuration     *prometheus.HistogramVec // method, code
 }
 
@@ -53,6 +54,8 @@ func New(reg prometheus.Registerer) *Metrics {
 			"Workflow tasks that failed, for example because the code does not match the history."), []string{"workflow_type"}),
 		ClosesRefused: f.NewCounter(counter("estafet_refused_closes_total",
 			"Decisions to close a run that were refused because the worker had not seen the newest events.")),
+		TimerLag: f.NewHistogram(histogram("estafet_timer_lag_seconds",
+			"How long after its due time a timer fired.", latency)),
 		RPCDuration: f.NewHistogramVec(histogram("estafet_rpc_duration_seconds",
 			"Duration of gRPC calls. Long polls are not included.", latency), []string{"method", "code"}),
 	}

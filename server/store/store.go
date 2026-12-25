@@ -178,10 +178,10 @@ func (t *RunTx) flush(ctx context.Context) error {
 	if r.NextEventID != t.before.NextEventID {
 		t.writes.Queue(`
 			UPDATE runs SET next_event_id = $2, last_activity_id = $3, last_timer_id = $4, cancel_requested = $5,
-				status = $6, result = $7, failure = $8, closed_at = $9
+				cancel_reason = $6, status = $7, result = $8, failure = $9, closed_at = $10
 			WHERE id = $1`,
 			r.ID, r.NextEventID, r.LastActivityID, r.LastTimerID, r.CancelRequested,
-			r.Status, r.Result, r.Failure, r.ClosedAt)
+			r.CancelReason, r.Status, r.Result, r.Failure, r.ClosedAt)
 	}
 	for key := range t.wakes {
 		t.writes.Queue("SELECT pg_notify('"+NotifyChannel+"', $1)", key)

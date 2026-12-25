@@ -74,8 +74,9 @@ func (e *Engine) countAttempt(tx *store.RunTx, task *store.Task, outcome string)
 	tx.AfterCommit(func() { e.metrics.ActivityAttempt.WithLabelValues(*task.ActivityType, outcome).Observe(duration) })
 }
 
-// FailActivityTask records a failed attempt. The activity is retried if its policy allows it.
-func (e *Engine) FailActivityTask(ctx context.Context, l Lease, f Failure) (willRetry bool, err error) {
+// FailActivityTask records a failed attempt. The activity is retried if its policy allows it. stopped means that the
+// activity ended early because it was told that the run is cancelled.
+func (e *Engine) FailActivityTask(ctx context.Context, l Lease, f Failure, stopped bool) (willRetry bool, err error) {
 	if err := checkPayload("failure details", f.Details); err != nil {
 		return false, err
 	}
@@ -89,6 +90,10 @@ func (e *Engine) FailActivityTask(ctx context.Context, l Lease, f Failure) (will
 			return err
 		}
 		e.countAttempt(tx, task, "failed")
+		if stopped && task.CancelRequested {
+			e.cancelActivity(tx, task, &f, &l.Token)
+			return nil
+		}
 		willRetry, err = e.failAttempt(tx, task, f, &l.Token)
 		return err
 	})
@@ -101,13 +106,28 @@ func (e *Engine) failAttempt(tx *store.RunTx, task *store.Task, f Failure, lease
 	if err != nil {
 		return false, err
 	}
-	if delay, retry := options.Retry.Next(task.Attempt, f, e.random()); retry {
+	delay, retry := options.Retry.Next(task.Attempt, f, e.random())
+	if retry && task.CancelRequested {
+		e.cancelActivity(tx, task, &f, lease)
+		return false, nil
+	}
+	if retry {
 		tx.RequeueTask(task, store.Requeue{Delay: delay, Failure: toJSON(f), CountAttempt: true, Reported: lease != nil})
 		tx.AfterCommit(e.metrics.ActivityRetries.WithLabelValues(*task.ActivityType).Inc)
 		return true, nil
 	}
 	e.failActivity(tx, task, f, task.Attempt, lease)
 	return false, nil
+}
+
+// cancelActivity records that the activity ended without a result because the run was cancelled. The failure of its last
+// attempt goes with it: a timeout, for example, means that the activity may have had an effect.
+func (e *Engine) cancelActivity(tx *store.RunTx, task *store.Task, last *Failure, lease *uuid.UUID) {
+	appendEvent(tx, &ActivityCancelled{
+		ActivityID: *task.ActivityID, ScheduledEventID: *task.ScheduledEventID, LastFailure: last,
+	}, lease)
+	tx.DeleteTask(task.ID)
+	tx.EnsureWorkflowTask(e.cfg.WorkflowTaskLease)
 }
 
 // failActivity records that the activity has failed for good, after the given number of attempts.

@@ -148,7 +148,7 @@ func (s *workerService) FailActivityTask(ctx context.Context, req *pb.FailActivi
 	if err != nil {
 		return nil, err
 	}
-	willRetry, err := s.engine.FailActivityTask(ctx, lease, failureFromProto(req.Failure))
+	willRetry, err := s.engine.FailActivityTask(ctx, lease, failureFromProto(req.Failure), req.Cancelled)
 	if err != nil {
 		return nil, err
 	}

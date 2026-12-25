@@ -113,4 +113,9 @@ func (e *Engine) OpenTasks(ctx context.Context, runID uuid.UUID) ([]store.Task, 
 	return e.store.OpenTasks(ctx, runID)
 }
 
+// PendingTimers lists the timers that a run is waiting for.
+func (e *Engine) PendingTimers(ctx context.Context, runID uuid.UUID) ([]store.Timer, error) {
+	return e.store.PendingTimers(ctx, runID)
+}
+
 func ms(d int64) time.Duration { return time.Duration(d) * time.Millisecond }

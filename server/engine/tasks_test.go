@@ -143,7 +143,7 @@ func TestJ5_M04_ALateResultIsRejected(t *testing.T) {
 	}
 	// Now the task belongs to someone else.
 	wantErr(t, f.CompleteActivityTask(t.Context(), leaseOf(&slow.Task), json.RawMessage(`"slow"`)), engine.ErrLeaseLost)
-	_, err := f.FailActivityTask(t.Context(), leaseOf(&slow.Task), engine.Failure{Type: "Late"})
+	_, err := f.FailActivityTask(t.Context(), leaseOf(&slow.Task), engine.Failure{Type: "Late"}, false)
 	wantErr(t, err, engine.ErrLeaseLost)
 	f.ok(f.CompleteActivityTask(t.Context(), leaseOf(&fast.Task), json.RawMessage(`"fast"`)))
 	// And now it is finished.

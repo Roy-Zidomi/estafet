@@ -29,6 +29,7 @@ func Run(ctx context.Context, e *engine.Engine, cfg Config, log *slog.Logger) {
 		cfg.BatchSize = 100
 	}
 	loops := map[string]func(context.Context, int) (int, error){
+		"due timers":     e.FireTimers,
 		"expired leases": e.ReapExpiredLeases,
 		"missed starts":  e.FailMissedStarts,
 	}

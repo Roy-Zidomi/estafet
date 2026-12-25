@@ -45,7 +45,7 @@ func TestQueuesRetriesAndLatenciesAreReported(t *testing.T) {
 	check(err)
 	first, err := e.LeaseActivityTask(ctx, "q", "w")
 	check(err)
-	_, err = e.FailActivityTask(ctx, lease(first.Task), engine.Failure{Type: "Busy"})
+	_, err = e.FailActivityTask(ctx, lease(first.Task), engine.Failure{Type: "Busy"}, false)
 	check(err)
 	second, err := e.LeaseActivityTask(ctx, "q", "w")
 	check(err)

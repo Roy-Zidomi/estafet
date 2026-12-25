@@ -100,7 +100,7 @@ func appendEvent(tx *store.RunTx, p EventPayload, lease *uuid.UUID) int64 {
 	return tx.Append(p.eventType(), toJSON(p), lease)
 }
 
-// closeRun records the last event and drops all open work.
+// closeRun records the last event, drops all open work and cancels all timers.
 func (e *Engine) closeRun(tx *store.RunTx, status store.RunStatus, p EventPayload) {
 	appendEvent(tx, p, nil)
 	tx.Run.Status = status
@@ -113,6 +113,9 @@ func (e *Engine) closeRun(tx *store.RunTx, status store.RunStatus, p EventPayloa
 		tx.Run.Failure = toJSON(p.Failure)
 	}
 	tx.DeleteAllTasks()
+	if tx.Run.LastTimerID > 0 {
+		tx.CancelAllTimers()
+	}
 	tx.Wake(store.RunClosedKey(tx.Run.ID))
 	duration := now.Sub(tx.Run.CreatedAt).Seconds()
 	tx.AfterCommit(func() {

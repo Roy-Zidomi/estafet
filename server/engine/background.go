@@ -112,6 +112,33 @@ func timeoutFailure(task *store.Task, now time.Time) Failure {
 	}
 }
 
+// FireTimers records the timers whose time has come. It returns the number of timers handled.
+func (e *Engine) FireTimers(ctx context.Context, limit int) (int, error) {
+	due, err := e.store.DueTimers(ctx, limit)
+	if err != nil {
+		return 0, err
+	}
+	return sweep(ctx, due, func(ctx context.Context, ref store.Timer) (fired bool, err error) {
+		err = e.update(ctx, "fire_timer", ref.RunID, func(tx *store.RunTx) error {
+			timer, err := tx.PendingTimer(ctx, ref.TimerID)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil // another server was faster, or the run does not need it any more
+			}
+			// Never early: the time is compared once more with the clock of this transaction.
+			if err != nil || tx.Now.Before(timer.FireAt) {
+				return err
+			}
+			appendEvent(tx, &TimerFired{TimerID: timer.TimerID, StartedEventID: timer.StartedEventID}, nil)
+			tx.MarkTimerFired(timer.TimerID)
+			tx.EnsureWorkflowTask(e.cfg.WorkflowTaskLease)
+			tx.AfterCommit(func() { e.metrics.TimerLag.Observe(tx.Now.Sub(timer.FireAt).Seconds()) })
+			fired = true
+			return nil
+		})
+		return fired && err == nil, err
+	})
+}
+
 // FailMissedStarts ends activities that no worker has picked up within their schedule-to-start timeout. There is no
 // retry: another attempt would wait in the same queue. It returns the number of activities handled.
 func (e *Engine) FailMissedStarts(ctx context.Context, limit int) (int, error) {

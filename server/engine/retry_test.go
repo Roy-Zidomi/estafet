@@ -75,7 +75,7 @@ func TestM05_AnActivityFailsForGoodAfterItsLastAttempt(t *testing.T) {
 		if n := len(f.history(id)); n != 3 {
 			t.Fatalf("attempts that are repeated must not fill the history, found %d events", n)
 		}
-		willRetry := must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&task.Task), engine.Failure{Type: "Busy", Message: "try later"}))
+		willRetry := must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&task.Task), engine.Failure{Type: "Busy", Message: "try later"}, false))
 		if willRetry != (attempt < 3) {
 			t.Fatalf("attempt %d: will retry is %v", attempt, willRetry)
 		}
@@ -93,7 +93,7 @@ func TestM05_ARetryIsNotAvailableBeforeItsDelayHasPassed(t *testing.T) {
 	f.start("order-1")
 	f.decide(schedule(1, func(o *engine.ActivityOptions) { o.Retry.InitialIntervalMS, o.Retry.MaxIntervalMS = 600_000, 600_000 }))
 	first := f.leaseActivity("w1")
-	must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&first.Task), engine.Failure{Type: "Busy"}))
+	must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&first.Task), engine.Failure{Type: "Busy"}, false))
 	// The jitter allows 5 to 10 minutes.
 	f.pass(299 * time.Second)
 	if early := must[*engine.ActivityTask](t)(f.LeaseActivityTask(t.Context(), queue, "w1")); early != nil {
@@ -110,7 +110,7 @@ func TestM05_ListedErrorTypesAreNotRetried(t *testing.T) {
 	id := f.start("order-1")
 	f.decide(schedule(1, func(o *engine.ActivityOptions) { o.Retry.NonRetryableTypes = []string{"SeatTaken"} }))
 	task := f.leaseActivity("w1")
-	if must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&task.Task), engine.Failure{Type: "SeatTaken"})) {
+	if must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&task.Task), engine.Failure{Type: "SeatTaken"}, false)) {
 		t.Fatal("the activity is retried")
 	}
 	if n := count(f.history(id), engine.TypeActivityFailed); n != 1 {
@@ -253,7 +253,7 @@ func TestM06_ScheduleToStartTimeout(t *testing.T) {
 	}
 
 	// The clock starts again when the activity is queued for another attempt.
-	must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&started.Task), engine.Failure{Type: "Busy"}))
+	must[bool](t)(f.FailActivityTask(t.Context(), leaseOf(&started.Task), engine.Failure{Type: "Busy"}, false))
 	f.pass(50 * time.Second)
 	if n := missed(); n != 0 {
 		t.Fatal("the time in the queue of the first attempt was counted again")

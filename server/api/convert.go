@@ -146,6 +146,12 @@ func commandsFromProto(cmds []*pb.Command) ([]engine.Command, error) {
 				ActivityID: a.ActivityId, ActivityType: a.ActivityType, TaskQueue: a.TaskQueue, Input: a.Input,
 				Options: optionsFromProto(a.Options), Shielded: a.Shielded,
 			})
+		case *pb.Command_StartTimer:
+			out = append(out, engine.StartTimer{TimerID: c.StartTimer.TimerId, DurationMS: c.StartTimer.DurationMs})
+		case *pb.Command_CancelTimer:
+			out = append(out, engine.CancelTimer{TimerID: c.CancelTimer.TimerId})
+		case *pb.Command_ConfirmCancel:
+			out = append(out, engine.ConfirmCancel{})
 		case *pb.Command_CompleteRun:
 			out = append(out, engine.CompleteRun{Result: c.CompleteRun.Result})
 		case *pb.Command_FailRun:
@@ -199,6 +205,24 @@ func setAttributes(event *pb.HistoryEvent, payload engine.EventPayload) {
 		event.Attributes = &pb.HistoryEvent_ActivityCancelled{ActivityCancelled: &pb.ActivityCancelled{
 			ActivityId: p.ActivityID, ScheduledEventId: p.ScheduledEventID, LastFailure: failureToProto(p.LastFailure),
 		}}
+	case *engine.TimerStarted:
+		event.Attributes = &pb.HistoryEvent_TimerStarted{TimerStarted: &pb.TimerStarted{
+			TimerId: p.TimerID, DurationMs: p.DurationMS, FireAt: timestamppb.New(p.FireAt),
+		}}
+	case *engine.TimerFired:
+		event.Attributes = &pb.HistoryEvent_TimerFired{TimerFired: &pb.TimerFired{
+			TimerId: p.TimerID, StartedEventId: p.StartedEventID,
+		}}
+	case *engine.TimerCancelled:
+		event.Attributes = &pb.HistoryEvent_TimerCancelled{TimerCancelled: &pb.TimerCancelled{TimerId: p.TimerID}}
+	case *engine.SignalReceived:
+		event.Attributes = &pb.HistoryEvent_SignalReceived{SignalReceived: &pb.SignalReceived{
+			SignalName: p.SignalName, SignalId: p.SignalID, Payload: p.Payload,
+		}}
+	case *engine.RunCancelRequested:
+		event.Attributes = &pb.HistoryEvent_RunCancelRequested{RunCancelRequested: &pb.RunCancelRequested{Reason: p.Reason}}
+	case *engine.RunCancelled:
+		event.Attributes = &pb.HistoryEvent_RunCancelled{RunCancelled: &pb.RunCancelled{Reason: p.Reason}}
 	case *engine.RunCompleted:
 		event.Attributes = &pb.HistoryEvent_RunCompleted{RunCompleted: &pb.RunCompleted{Result: p.Result}}
 	case *engine.RunFailed:

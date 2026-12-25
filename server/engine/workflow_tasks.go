@@ -24,6 +24,18 @@ type ScheduleActivity struct {
 	Shielded     bool
 }
 
+// StartTimer asks for an event after some time.
+type StartTimer struct {
+	TimerID    int64
+	DurationMS int64
+}
+
+// CancelTimer says that a timer is not needed any more.
+type CancelTimer struct{ TimerID int64 }
+
+// ConfirmCancel closes a run that has stopped because it was asked to.
+type ConfirmCancel struct{}
+
 // CompleteRun closes the run with a result.
 type CompleteRun struct{ Result json.RawMessage }
 
@@ -31,6 +43,9 @@ type CompleteRun struct{ Result json.RawMessage }
 type FailRun struct{ Failure Failure }
 
 func (ScheduleActivity) closesRun() bool { return false }
+func (StartTimer) closesRun() bool       { return false }
+func (CancelTimer) closesRun() bool      { return false }
+func (ConfirmCancel) closesRun() bool    { return true }
 func (CompleteRun) closesRun() bool      { return true }
 func (FailRun) closesRun() bool          { return true }
 
@@ -168,6 +183,12 @@ func (e *Engine) apply(tx *store.RunTx, c Command) {
 			Options: c.Options, Shielded: c.Shielded,
 		}, nil)
 		tx.Run.LastActivityID = c.ActivityID
+		if tx.Run.CancelRequested && !c.Shielded {
+			// The worker did not know about the cancellation yet. The activity must not start any more.
+			appendEvent(tx, &ActivityCancelled{ActivityID: c.ActivityID, ScheduledEventID: scheduled}, nil)
+			tx.EnsureWorkflowTask(e.cfg.WorkflowTaskLease)
+			return
+		}
 		task := store.Task{
 			TaskQueue: c.TaskQueue, LeaseMS: c.Options.leaseMS(), ActivityID: &c.ActivityID, ActivityType: &c.ActivityType,
 			ScheduledEventID: &scheduled, Input: c.Input, StartToCloseMS: &c.Options.StartToCloseMS,
@@ -181,6 +202,16 @@ func (e *Engine) apply(tx *store.RunTx, c Command) {
 			task.ScheduleToStartMS, task.StartDeadline = &c.Options.ScheduleToStartMS, &deadline
 		}
 		tx.InsertActivityTask(task)
+	case StartTimer:
+		fireAt := tx.Now.Add(ms(c.DurationMS))
+		started := appendEvent(tx, &TimerStarted{TimerID: c.TimerID, DurationMS: c.DurationMS, FireAt: fireAt}, nil)
+		tx.Run.LastTimerID = c.TimerID
+		tx.InsertTimer(c.TimerID, fireAt, started)
+	case CancelTimer:
+		appendEvent(tx, &TimerCancelled{TimerID: c.TimerID}, nil)
+		tx.CancelTimer(c.TimerID)
+	case ConfirmCancel:
+		e.closeRun(tx, store.StatusCancelled, &RunCancelled{Reason: tx.Run.CancelReason})
 	case CompleteRun:
 		e.closeRun(tx, store.StatusCompleted, &RunCompleted{Result: c.Result})
 	case FailRun:
@@ -190,7 +221,7 @@ func (e *Engine) apply(tx *store.RunTx, c Command) {
 
 // checkCommands validates the commands and fills in defaults, before anything is recorded.
 func checkCommands(run *store.Run, cmds []Command) ([]Command, error) {
-	nextActivity := run.LastActivityID + 1
+	nextActivity, nextTimer := run.LastActivityID+1, run.LastTimerID+1
 	out := make([]Command, 0, len(cmds))
 	for i, c := range cmds {
 		if c.closesRun() && i != len(cmds)-1 {
@@ -220,6 +251,22 @@ func checkCommands(run *store.Run, cmds []Command) ([]Command, error) {
 			}
 			cmd.Options = options
 			c = cmd
+		case StartTimer:
+			if cmd.TimerID != nextTimer {
+				return nil, invalid("timer_id is %d, expected %d", cmd.TimerID, nextTimer)
+			}
+			nextTimer++
+			if cmd.DurationMS < 0 || cmd.DurationMS > maxDurationMS {
+				return nil, invalid("duration_ms of a timer must be between 0 and ten years")
+			}
+		case CancelTimer:
+			if cmd.TimerID < 1 || cmd.TimerID >= nextTimer {
+				return nil, invalid("timer %d does not exist", cmd.TimerID)
+			}
+		case ConfirmCancel:
+			if !run.CancelRequested {
+				return nil, invalid("the run cannot end as cancelled, because nobody asked to cancel it")
+			}
 		case CompleteRun:
 			if err := checkPayload("result of the run", cmd.Result); err != nil {
 				return nil, err

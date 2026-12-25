@@ -15,8 +15,14 @@ const (
 	TypeActivityCompleted     = "ActivityCompleted"
 	TypeActivityFailed        = "ActivityFailed"
 	TypeActivityCancelled     = "ActivityCancelled"
+	TypeTimerStarted          = "TimerStarted"
+	TypeTimerFired            = "TimerFired"
+	TypeTimerCancelled        = "TimerCancelled"
+	TypeSignalReceived        = "SignalReceived"
+	TypeRunCancelRequested    = "RunCancelRequested"
 	TypeRunCompleted          = "RunCompleted"
 	TypeRunFailed             = "RunFailed"
+	TypeRunCancelled          = "RunCancelled"
 )
 
 // EventPayload is the type-specific part of an event. It is stored as JSON in history_events.payload.
@@ -73,6 +79,42 @@ type ActivityCancelled struct {
 	LastFailure      *Failure `json:"lastFailure,omitempty"`
 }
 
+// TimerStarted records that the workflow waits for a point in time.
+type TimerStarted struct {
+	TimerID    int64     `json:"timerId"`
+	DurationMS int64     `json:"durationMs"`
+	FireAt     time.Time `json:"fireAt"`
+}
+
+// TimerFired records that the time has come.
+type TimerFired struct {
+	TimerID        int64 `json:"timerId"`
+	StartedEventID int64 `json:"startedEventId"`
+}
+
+// TimerCancelled records that the workflow does not need the timer any more. It is recorded even if the timer has fired
+// in the meantime, because it is a decision of the code and replay will make it again.
+type TimerCancelled struct {
+	TimerID int64 `json:"timerId"`
+}
+
+// SignalReceived records a message from outside.
+type SignalReceived struct {
+	SignalName string          `json:"signalName"`
+	SignalID   string          `json:"signalId"`
+	Payload    json.RawMessage `json:"payload,omitempty"`
+}
+
+// RunCancelRequested records that somebody asked the run to stop.
+type RunCancelRequested struct {
+	Reason string `json:"reason,omitempty"`
+}
+
+// RunCancelled closes a run that has stopped after it was asked to.
+type RunCancelled struct {
+	Reason string `json:"reason,omitempty"`
+}
+
 // RunCompleted closes the run with a result.
 type RunCompleted struct {
 	Result json.RawMessage `json:"result,omitempty"`
@@ -89,6 +131,12 @@ func (*ActivityScheduled) eventType() string     { return TypeActivityScheduled 
 func (*ActivityCompleted) eventType() string     { return TypeActivityCompleted }
 func (*ActivityFailed) eventType() string        { return TypeActivityFailed }
 func (*ActivityCancelled) eventType() string     { return TypeActivityCancelled }
+func (*TimerStarted) eventType() string          { return TypeTimerStarted }
+func (*TimerFired) eventType() string            { return TypeTimerFired }
+func (*TimerCancelled) eventType() string        { return TypeTimerCancelled }
+func (*SignalReceived) eventType() string        { return TypeSignalReceived }
+func (*RunCancelRequested) eventType() string    { return TypeRunCancelRequested }
+func (*RunCancelled) eventType() string          { return TypeRunCancelled }
 func (*RunCompleted) eventType() string          { return TypeRunCompleted }
 func (*RunFailed) eventType() string             { return TypeRunFailed }
 
@@ -99,6 +147,12 @@ var payloadTypes = map[string]func() EventPayload{
 	TypeActivityCompleted:     func() EventPayload { return new(ActivityCompleted) },
 	TypeActivityFailed:        func() EventPayload { return new(ActivityFailed) },
 	TypeActivityCancelled:     func() EventPayload { return new(ActivityCancelled) },
+	TypeTimerStarted:          func() EventPayload { return new(TimerStarted) },
+	TypeTimerFired:            func() EventPayload { return new(TimerFired) },
+	TypeTimerCancelled:        func() EventPayload { return new(TimerCancelled) },
+	TypeSignalReceived:        func() EventPayload { return new(SignalReceived) },
+	TypeRunCancelRequested:    func() EventPayload { return new(RunCancelRequested) },
+	TypeRunCancelled:          func() EventPayload { return new(RunCancelled) },
 	TypeRunCompleted:          func() EventPayload { return new(RunCompleted) },
 	TypeRunFailed:             func() EventPayload { return new(RunFailed) },
 }

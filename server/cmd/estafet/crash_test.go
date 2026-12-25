@@ -195,6 +195,10 @@ func (w *world) snapshot() string {
 			closed_at IS NOT NULL AS closed FROM runs ORDER BY workflow_id, created_at`},
 		{"event", `SELECT r.workflow_id, e.event_id, e.type, e.payload, e.lease_token IS NOT NULL AS reported
 			FROM history_events e JOIN runs r ON r.id = e.run_id ORDER BY r.created_at, e.event_id`},
+		{"timer", `SELECT r.workflow_id, t.timer_id, t.status, t.started_event_id FROM timers t JOIN runs r ON r.id = t.run_id
+			ORDER BY r.created_at, t.timer_id`},
+		{"signal", `SELECT r.workflow_id, s.signal_id, s.event_id FROM signals s JOIN runs r ON r.id = s.run_id
+			ORDER BY r.created_at, s.event_id`},
 		{"task", `SELECT r.workflow_id, t.kind, t.activity_id, t.attempt, t.lease_token IS NOT NULL AS leased, t.worker_id, t.last_failure,
 			t.previous_lease_token IS NOT NULL AS reported, t.cancel_requested, t.heartbeat_details, t.shielded
 			FROM tasks t JOIN runs r ON r.id = t.run_id ORDER BY r.created_at, t.kind, t.activity_id`},
@@ -272,19 +276,29 @@ func (w *world) leaseWorkflow() (state, *engine.WorkflowTask) {
 	return state{runID: task.Task.RunID.String(), lease: taskLease(&task.Task), lastSeen: task.LastEventID}, task
 }
 
+// decide completes the next workflow task.
+func (w *world) decide(cmds ...engine.Command) {
+	w.t.Helper()
+	_, task := w.leaseWorkflow()
+	_, err := w.engine.CompleteWorkflowTask(w.t.Context(), engineLease(&task.Task), task.LastEventID, cmds)
+	w.must(err)
+}
+
+func (w *world) signal(id string) {
+	w.t.Helper()
+	_, _, err := w.engine.SignalRun(w.t.Context(), engine.RunRef{WorkflowID: "order"}, "wake", id, nil)
+	w.must(err)
+}
+
 // scheduled starts a run and lets it ask for one activity.
 func (w *world) scheduled(change func(o *engine.ActivityOptions)) {
 	w.t.Helper()
 	w.start()
-	_, task := w.leaseWorkflow()
 	options := engine.ActivityOptions{StartToCloseMS: 60_000, Retry: engine.RetryPolicy{InitialIntervalMS: 1, MaxIntervalMS: 1}}
 	if change != nil {
 		change(&options)
 	}
-	_, err := w.engine.CompleteWorkflowTask(w.t.Context(), engineLease(&task.Task), task.LastEventID, []engine.Command{
-		engine.ScheduleActivity{ActivityID: 1, ActivityType: "step", Options: options},
-	})
-	w.must(err)
+	w.decide(engine.ScheduleActivity{ActivityID: 1, ActivityType: "step", Options: options})
 }
 
 func (w *world) leaseActivity() state {
@@ -388,6 +402,52 @@ var operations = []operation{
 		prepare: runningActivity(func(o *engine.ActivityOptions) { o.Retry.MaxAttempts = 1 }),
 		call: func(t *testing.T, s *server, st state) (string, error) {
 			return call(t, s.tasks.FailActivityTask, &pb.FailActivityTaskRequest{Lease: st.lease, Failure: &pb.Failure{Type: "Busy"}})
+		},
+	},
+	{
+		name: "complete_workflow_task", variant: "starts and cancels timers",
+		prepare: func(w *world) state {
+			w.start()
+			w.decide(engine.StartTimer{TimerID: 1, DurationMS: 3_600_000})
+			w.signal("first")
+			st, _ := w.leaseWorkflow()
+			return st
+		},
+		call: func(t *testing.T, s *server, st state) (string, error) {
+			return call(t, s.tasks.CompleteWorkflowTask, &pb.CompleteWorkflowTaskRequest{
+				Lease: st.lease, LastSeenEventId: st.lastSeen, Commands: []*pb.Command{
+					{Command: &pb.Command_CancelTimer{CancelTimer: &pb.CancelTimer{TimerId: 1}}},
+					{Command: &pb.Command_StartTimer{StartTimer: &pb.StartTimer{TimerId: 2, DurationMs: 3_600_000}}},
+				},
+			})
+		},
+	},
+	{
+		name:    "signal_run",
+		prepare: func(w *world) state { return state{runID: w.start().String()} },
+		call: func(t *testing.T, s *server, _ state) (string, error) {
+			answer, err := call(t, s.runs.SignalRun, &pb.SignalRunRequest{
+				Run: &pb.RunRef{WorkflowId: "order"}, SignalName: "paid", SignalId: "payment-7", Payload: []byte(`{"amount":5}`),
+			})
+			return strings.TrimSpace(strings.ReplaceAll(answer, "duplicate:true", "")), err // the retry may say so
+		},
+	},
+	{
+		name: "cancel_run",
+		prepare: func(w *world) state {
+			w.scheduled(nil)
+			return state{}
+		},
+		call: func(t *testing.T, s *server, _ state) (string, error) {
+			return call(t, s.runs.CancelRun, &pb.CancelRunRequest{Run: &pb.RunRef{WorkflowId: "order"}, Reason: "changed my mind"})
+		},
+	},
+	{
+		name: "fire_timer",
+		prepare: func(w *world) state {
+			w.start()
+			w.decide(engine.StartTimer{TimerID: 1, DurationMS: 0})
+			return state{}
 		},
 	},
 	{
@@ -515,7 +575,9 @@ func (w *world) finish() {
 		w.must(w.store.Pool().QueryRow(ctx, "SELECT count(*) FROM runs WHERE status = 'running'").Scan(&n))
 		return n
 	}
-	w.expireLeases() // whoever held a task before is gone
+	w.expireLeases()                                                                                 // whoever held a task before is gone
+	_, err := w.store.Pool().Exec(ctx, "UPDATE timers SET fire_at = now() WHERE status = 'pending'") // and an hour has passed
+	w.must(err)
 	for open() > 0 {
 		var pendingActivities int
 		w.must(w.store.Pool().QueryRow(ctx, "SELECT count(*) FROM tasks WHERE kind = 'activity'").Scan(&pendingActivities))
