@@ -47,19 +47,22 @@ what is missing. `passing` means that all of it exists and was run.
 
 | ID | Requirement | Proof | Status |
 | --- | --- | --- | --- |
-| D-01 | List of runs, filtered by status, type and time | Playwright | planned |
-| D-02 | Run page: event timeline, input, result, last error, waiting timers | Playwright | planned |
-| D-03 | Operators can send a signal and cancel a run, after confirming | Playwright | planned |
-| D-04 | Login required; the API key never reaches the browser | Playwright, including a scan of all responses | planned |
+| D-01 | List of runs, filtered by status, type and time | Playwright | passing |
+| D-02 | Run page: event timeline, input, result, last error, waiting timers | Playwright | passing |
+| D-03 | Operators can send a signal and cancel a run, after confirming | Playwright | passing |
+| D-04 | Login required; the API key never reaches the browser | Playwright, including a scan of all responses | passing |
 
 ## Bus ticket scenarios
 
+Every scenario runs with real servers, workers and services in `examples/tiket/test/kasus.test.ts`. The test looks at the log of the
+services, because that is where a second bill would show up.
+
 | No. | Event | Expected result | Status |
 | --- | --- | --- | --- |
-| 1 | Payment arrives in time | Ticket issued and delivered | planned |
-| 2 | No payment within 15 minutes | Seat released | planned |
-| 3 | Issuing the ticket fails for good | Money refunded, seat released | planned |
-| 4 | WhatsApp keeps failing | Falls back to SMS, the ticket stays valid | planned |
-| 5 | The payment signal is sent twice | One ticket | planned |
-| 6 | Server and worker are killed after the payment | The run continues, no second bill or ticket | planned |
-| 7 | Payment arrives after the order has expired | A separate run refunds it once | planned |
+| 1 | Payment arrives in time | Ticket issued and delivered | passing |
+| 2 | No payment within 15 minutes | Seat released | passing |
+| 3 | Issuing the ticket fails for good | Money refunded, seat released | passing |
+| 4 | WhatsApp keeps failing | Falls back to SMS, the ticket stays valid | passing |
+| 5 | The payment signal is sent twice | One ticket | passing |
+| 6 | Server and worker are killed after the payment | The run continues, no second bill or ticket | passing |
+| 7 | Payment arrives after the order has expired | A separate run refunds it once | passing |

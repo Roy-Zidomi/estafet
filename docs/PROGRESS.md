@@ -8,8 +8,8 @@ Berkas ini dibaca pertama kali bila pengerjaan terputus. Isinya: yang sudah sele
 | 1. Inti satu worker | selesai | Workflow lima langkah selesai walaupun worker di-SIGKILL di 33 titik berbeda: 33/33 lulus |
 | 2. Banyak worker dan server | selesai | 3 server dan 10 worker: 900 activity, 0 hasil tercatat ganda, 212 hasil terlambat ditolak |
 | 3. Timer, signal, pembatalan, kompensasi | selesai | 25 timer selamat dari matinya semua server; 60 balapan signal dan timer, masing-masing 1.000 replay, hasilnya selalu sama |
-| 4. Tiket bus dan dashboard | berikutnya | |
-| 5. Kekacauan dan beban | | |
+| 4. Tiket bus dan dashboard | selesai | Tujuh kasus lulus sebagai tes otomatis, dan `make demo` berhasil dari clone baru GitHub dalam 1 menit 58 detik |
+| 5. Kekacauan dan beban | berikutnya | |
 | 6. Siap portofolio | | |
 
 ## Lingkungan kerja
@@ -119,4 +119,37 @@ Bug dan keterbatasan yang ditemukan:
 - Run yang menerima signal lebih cepat daripada kemampuannya memutuskan tidak bisa ditutup, karena selalu ada signal yang belum dilihat. Itu
   akibat langsung dari aturan yang melindungi signal, dan dicatat sebagai keterbatasan di [ARCHITECTURE.md](ARCHITECTURE.md#limits).
 
-Langkah berikutnya: Tahap 4, dimulai dari layanan tiruan dan workflow tiket di `examples/tiket`.
+## Tahap 4: Tiket bus dan dashboard
+
+Selesai:
+
+- `examples/tiket`: workflow pemesanan, toko, dan layanan tiruan untuk kursi, pembayaran, tiket, WhatsApp, dan SMS. Layanan mencatat setiap
+  panggilan dan setiap efek di dua buku terpisah.
+- `dashboard`: daftar run dengan filter, halaman run, kirim signal, dan pembatalan, di belakang login
+  ([ADR 0009](adr/0009-dashboard.md)).
+- `make demo` menjalankan semuanya di Docker dan memainkan enam kasus. `make demo-crash` mematikan semua server dan worker di tengah penjualan.
+
+Hasil tes (PostgreSQL asli lewat testcontainers):
+
+| Tes | Hasil |
+| --- | --- |
+| Gerbang: tujuh kasus tiket dengan server, worker, dan layanan sungguhan | 7/7 lulus |
+| Gerbang: `make demo` dari clone baru di folder kosong | berhasil, 1 menit 58 detik termasuk membangun image |
+| `make demo-crash`: `kill -9` untuk 2 server dan 2 worker setelah pembayaran | layanan tiket dipanggil 2 kali, tiket terbit 1 kali |
+| 3.000 urutan kejadian acak di memori, dengan jawaban yang hilang | setiap pembayaran berakhir sebagai tepat satu tiket atau satu refund |
+| Dashboard dengan browser (Playwright), termasuk aksesibilitas WCAG 2.2 AA di tema terang dan gelap | 20/20 lulus |
+| Seluruh tes SDK | 126/126 lulus |
+
+Diuji balik: 8 dari 8 kerusakan di workflow tiket tertangkap, dan 13 dari 15 kerusakan di dashboard. Dua sisanya menghapus pemeriksaan sesi di
+halaman; `proxy.ts` sudah menolak permintaan itu lebih dulu. Sebaliknya juga diperiksa: tanpa `proxy.ts`, halaman dan rute tetap tidak
+memberikan data.
+
+Bug yang ditemukan:
+
+- Contoh kode di permintaan awal mendaftarkan kompensasi setelah langkahnya berhasil. Bila jawaban layanan hilang, kursi bisa terkunci
+  tanpa pernah dilepas. Kompensasi sekarang didaftarkan sebelum langkahnya, dan layanan menolak kunci yang datang setelah pelepasan.
+- Aksi dashboard setelah sesi berakhir memunculkan halaman error. Browser tidak bisa mengikuti pengalihan dari `proxy.ts` saat memanggil
+  server action, jadi aksi memeriksa sesinya sendiri.
+- Fokus keyboard hilang setelah dialog ditutup, karena dialognya sudah keluar dari halaman sebelum ditutup.
+
+Langkah berikutnya: Tahap 5, dimulai dari harness kekacauan di `chaos`.
