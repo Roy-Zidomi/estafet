@@ -34,7 +34,7 @@ format: node_modules ## Format all code
 	npm run format
 
 .PHONY: test
-test: test-go test-sdk ## Run all tests (needs Docker)
+test: test-go test-sdk test-tiket ## Run all tests (needs Docker)
 
 .PHONY: test-go
 test-go: ## Run the Go tests with the race detector
@@ -43,3 +43,7 @@ test-go: ## Run the Go tests with the race detector
 .PHONY: test-sdk
 test-sdk: build ## Run the SDK tests, including the tests that kill processes
 	npm test --workspace sdk-ts
+
+.PHONY: test-tiket
+test-tiket: build ## Run the seven cases of the bus ticket example
+	npm test --workspace examples/tiket

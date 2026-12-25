@@ -6,7 +6,8 @@
     "node": ">=24"
   },
   "workspaces": [
-    "sdk-ts"
+    "sdk-ts",
+    "examples/tiket"
   ],
   "scripts": {
     "generate": "buf generate",

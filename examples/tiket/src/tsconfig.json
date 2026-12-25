@@ -1,0 +1,6 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  // Node.js runs these files as they are. It can remove types, but not translate enums or parameter properties.
+  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true },
+  "include": ["."]
+}
