@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import type { AnyWorkflow, SignalDefinition, WorkflowDefinition } from "./define.js";
-import { EstafetError, RunCancelledError, RunFailedError, UnavailableError } from "./errors.js";
+import { runDescription, runInfo, STATUS_TO_WIRE, type RunDescription, type RunInfo, type RunStatus } from "./describe.js";
+import { RunCancelledError, RunFailedError, UnavailableError } from "./errors.js";
 import {
   RunStatus as WireStatus,
   type DescribeRunResponse,
@@ -11,23 +12,9 @@ import {
   type WaitRunResponse,
 } from "./gen/estafet/v1/client.js";
 import type { HistoryEvent } from "./gen/estafet/v1/history.js";
-import { recordHistory, type RecordedHistory } from "./history-file.js";
+import { recordEvent, recordHistory, type RecordedEvent, type RecordedHistory } from "./history-file.js";
 import { decode, encode } from "./payload.js";
 import { backoff, Connection, sleep, type ConnectionOptions } from "./rpc.js";
-
-export type RunStatus = "running" | "completed" | "failed" | "cancelled";
-
-export interface RunInfo {
-  runId: string;
-  workflowId: string;
-  workflowType: string;
-  taskQueue: string;
-  status: RunStatus;
-  cancelRequested: boolean;
-  historyLength: number;
-  createdAt: Date;
-  closedAt: Date | undefined;
-}
 
 export interface ListOptions {
   status?: RunStatus | undefined;
@@ -48,20 +35,6 @@ export interface StartOptions<I> {
 export interface ClientOptions extends ConnectionOptions {
   /** How long a call is repeated while the servers do not answer. Default: 30 seconds. */
   retryForMs?: number;
-}
-
-const STATUS_TO_WIRE = {
-  running: WireStatus.RUNNING,
-  completed: WireStatus.COMPLETED,
-  failed: WireStatus.FAILED,
-  cancelled: WireStatus.CANCELLED,
-} as const;
-
-export function statusFromWire(status: WireStatus): RunStatus {
-  for (const [name, value] of Object.entries(STATUS_TO_WIRE)) {
-    if (value === status) return name as RunStatus;
-  }
-  throw new EstafetError(`Unknown run status ${status}`);
 }
 
 /** Starts and controls runs. */
@@ -233,19 +206,24 @@ export class RunHandle<O> {
   }
 
   /** The state of the run, including what it is waiting for. */
-  async describe(): Promise<RunInfo & { details: DescribeRunResponse }> {
+  async describe(): Promise<RunDescription> {
     const { runs } = this.client.connection;
-    const details = await this.client.connection.callWithRetry<DescribeRunResponse>(
+    const response = await this.client.connection.callWithRetry<DescribeRunResponse>(
       (m, o, cb) => runs.describeRun({ run: this.ref }, m, o, cb),
       this.client.retry,
     );
-    if (!details.run) throw new EstafetError("The server returned no run");
-    return { ...runInfo(details.run), details };
+    return runDescription(response);
   }
 
-  /** All events of the run. */
+  /** @internal All events as they come from the server. */
   async history(): Promise<HistoryEvent[]> {
-    return fetchHistory(this.client.connection, this.ref, [], undefined, this.client.retry);
+    return fetchHistory(this.client.connection, this.ref, 0, undefined, this.client.retry);
+  }
+
+  /** The events as plain JSON. With `after`, only the events with a higher number: enough to follow an open run. */
+  async events(options: { after?: number } = {}): Promise<RecordedEvent[]> {
+    const { connection, retry } = this.client;
+    return (await fetchHistory(connection, this.ref, options.after ?? 0, undefined, retry)).map(recordEvent);
   }
 
   /** All events as plain JSON. Store it in a file and use it with replayHistory() from "@estafet/sdk/testing". */
@@ -255,17 +233,17 @@ export class RunHandle<O> {
   }
 }
 
-/** Loads the events after those in `known`, page by page. */
+/** Loads the events with a number above `after`, page by page. */
 export async function fetchHistory(
   connection: Connection,
   run: RunRef,
-  known: HistoryEvent[],
+  after: number,
   upTo: number | undefined,
   options: { totalMs: number; signal?: AbortSignal },
 ): Promise<HistoryEvent[]> {
-  const events = [...known];
+  const events: HistoryEvent[] = [];
   for (;;) {
-    const afterEventId = events.at(-1)?.eventId ?? 0;
+    const afterEventId = events.at(-1)?.eventId ?? after;
     if (upTo !== undefined && afterEventId >= upTo) break;
     const page = await connection.callWithRetry<{ events: HistoryEvent[]; hasMore: boolean }>(
       (m, o, cb) => connection.runs.getHistory({ run, afterEventId, pageSize: 0 }, m, o, cb),
@@ -275,18 +253,4 @@ export async function fetchHistory(
     if (!page.hasMore || page.events.length === 0) break;
   }
   return upTo === undefined ? events : events.filter((e) => e.eventId <= upTo);
-}
-
-function runInfo(run: WireRunInfo): RunInfo {
-  return {
-    runId: run.runId,
-    workflowId: run.workflowId,
-    workflowType: run.workflowType,
-    taskQueue: run.taskQueue,
-    status: statusFromWire(run.status),
-    cancelRequested: run.cancelRequested,
-    historyLength: run.historyLength,
-    createdAt: run.createdAt ?? new Date(0),
-    closedAt: run.closedAt,
-  };
 }

@@ -80,8 +80,8 @@ describe.concurrent("S-05 SIGTERM", () => {
     expect(await first.stop()).toEqual({ code: 0, signal: null });
     expect(Date.now() - begin).toBeLessThan(3_000);
     expect(await leasesHeldBy("stubborn-1")).toBe(0);
-    const { details } = await run.describe();
-    expect(details.pendingActivities[0]?.lastFailure?.type).toBe("WorkerShutdown");
+    const { pendingActivities } = await run.describe();
+    expect(pendingActivities[0]?.lastFailure?.type).toBe("WorkerShutdown");
     worker("stubborn-2");
     expect(await run.result({ timeoutMs: 20_000 })).toBe(2); // the lease would have lasted a minute
   });

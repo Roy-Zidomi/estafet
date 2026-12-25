@@ -132,14 +132,18 @@ export class Cluster {
       ...env,
     });
     this.#servers.set(index, server);
-    await this.#waitForOutput(server, "estafet is ready");
+    await waitForOutput(server, "estafet is ready");
     return server;
   }
 
   /** Starts a worker from a file in test/fixtures. */
   startWorker(fixture: string, env: Record<string, string> = {}): Process {
-    const file = fileURLToPath(new URL(`../fixtures/${fixture}`, import.meta.url));
-    return this.#spawn(`worker ${fixture}`, process.execPath, [file], {
+    return this.startNode(`worker ${fixture}`, fileURLToPath(new URL(`../fixtures/${fixture}`, import.meta.url)), env);
+  }
+
+  /** Starts a TypeScript file as a process that knows how to reach the servers. */
+  startNode(name: string, file: string, env: Record<string, string> = {}): Process {
+    return this.#spawn(name, process.execPath, [file], {
       ESTAFET_ADDRESS: this.address,
       ESTAFET_API_KEY: API_KEY,
       ...env,
@@ -168,15 +172,6 @@ export class Cluster {
     return wrapped;
   }
 
-  async #waitForOutput(process: Process, text: string): Promise<void> {
-    const deadline = Date.now() + 20_000;
-    while (!process.output.join("").includes(text)) {
-      if (!process.running || Date.now() > deadline)
-        throw new Error(`${process.name} did not start:\n${process.output.join("")}`);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  }
-
   /** The log of all processes, for error messages. */
   log(): string {
     const processes = this.#processes.map((p) => `--- ${p.name} (pid ${p.child.pid})\n${p.output.join("")}`);
@@ -196,11 +191,22 @@ export class Cluster {
   }
 }
 
+/** Waits until a process has written this text. */
+export async function waitForOutput(process: Process, text: string): Promise<void> {
+  const deadline = Date.now() + 20_000;
+  while (!process.output.join("").includes(text)) {
+    if (!process.running || Date.now() > deadline) {
+      throw new Error(`${process.name} did not start:\n${process.output.join("")}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 // Below the ports that the system hands out for outgoing connections. Otherwise somebody could take the port of a server
 // while it is down. Test files that run at the same time have different pool ids.
 let nextPort = 10_000 + 500 * Number(process.env.VITEST_POOL_ID ?? 0);
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   for (;;) {
     const port = nextPort++;
     const probe = createServer();

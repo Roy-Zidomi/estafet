@@ -63,6 +63,10 @@ const TIMEOUTS = new Map<WireTimeoutKind, TimeoutKind>([
   [WireTimeoutKind.HEARTBEAT, "heartbeat"],
 ]);
 
+export function timeoutFromWire(timeout: WireTimeoutKind): TimeoutKind | undefined {
+  return TIMEOUTS.get(timeout);
+}
+
 const MAX_STACK = 8_000;
 
 /** Describes any thrown value for the server. */
@@ -95,6 +99,6 @@ export function toActivityError(failure: Failure | undefined, activity: string, 
       retryable: !(failure?.nonRetryable ?? false),
       details: failure ? decode(failure.details) : undefined,
     },
-    { activity, ...(attempts === undefined ? {} : { attempts }), timeout: failure ? TIMEOUTS.get(failure.timeout) : undefined },
+    { activity, ...(attempts === undefined ? {} : { attempts }), timeout: failure && timeoutFromWire(failure.timeout) },
   );
 }

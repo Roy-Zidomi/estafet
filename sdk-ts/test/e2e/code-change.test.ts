@@ -29,8 +29,8 @@ test("S-03 a run waits while the code does not match its history, and continues 
   const broken = cluster.startWorker("versions.ts", { ...env, VERSION: "broken", GATE: "open" });
   const failure = await vi.waitFor(
     async () => {
-      const { details } = await run.describe();
-      const message = details.pendingWorkflowTask?.lastFailure;
+      const { pendingDecision } = await run.describe();
+      const message = pendingDecision?.lastFailure;
       if (!message) throw new Error("the workflow task has not failed yet");
       return message;
     },

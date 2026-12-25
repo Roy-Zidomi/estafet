@@ -207,13 +207,14 @@ export class Worker {
       if (!definition) {
         throw new EstafetError(`Workflow "${task.workflowType}" is not registered in worker ${this.workerId}`);
       }
-      const history = await fetchHistory(
+      const rest = await fetchHistory(
         this.#connection,
         { runId: lease.runId, workflowId: "" },
-        task.history,
+        task.history.at(-1)?.eventId ?? 0,
         task.lastEventId,
         { totalMs: REPORT_DECISIONS_MS, signal },
       );
+      const history = [...task.history, ...rest];
       const run = { runId: lease.runId, workflowId: task.workflowId };
       const { commands, abandonedActivities } = await decide(definition, run, history, task.startedAt?.getTime() ?? 0);
       if (abandonedActivities.length > 0) {

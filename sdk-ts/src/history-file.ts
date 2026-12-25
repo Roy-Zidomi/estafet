@@ -33,15 +33,17 @@ export function recordHistory(runId: string, events: readonly HistoryEvent[]): R
   return {
     runId,
     workflowId: first?.$case === "runStarted" ? first.value.workflowId : "",
-    events: events.map((event) => {
-      if (!event.attributes) throw new TypeError(`Event ${event.eventId} has no attributes`);
-      return {
-        eventId: event.eventId,
-        eventTime: (event.eventTime ?? new Date(0)).toISOString(),
-        type: event.attributes.$case,
-        attributes: toPlain(event.attributes.value) as Record<string, unknown>,
-      };
-    }),
+    events: events.map(recordEvent),
+  };
+}
+
+export function recordEvent(event: HistoryEvent): RecordedEvent {
+  if (!event.attributes) throw new TypeError(`Event ${event.eventId} has no attributes`);
+  return {
+    eventId: event.eventId,
+    eventTime: (event.eventTime ?? new Date(0)).toISOString(),
+    type: event.attributes.$case,
+    attributes: toPlain(event.attributes.value) as Record<string, unknown>,
   };
 }
 

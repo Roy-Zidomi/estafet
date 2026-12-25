@@ -3,8 +3,6 @@ export {
   RunHandle,
   type ClientOptions,
   type ListOptions,
-  type RunInfo,
-  type RunStatus,
   type SignalArguments,
   type SignalOptions,
   type StartOptions,
@@ -21,6 +19,7 @@ export {
   type SignalDefinition,
   type WorkflowDefinition,
 } from "./define.js";
+export type { FailureInfo, PendingActivity, PendingTimer, PendingWork, RunDescription, RunInfo, RunStatus } from "./describe.js";
 export { toMilliseconds, type Duration } from "./duration.js";
 export {
   ActivityError,
