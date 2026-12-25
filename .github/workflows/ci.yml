@@ -27,7 +27,7 @@ jobs:
           - { name: bus tickets, run: make test-tiket }
           - { name: dashboard, run: npx playwright install-deps chromium && make test-dashboard }
           # A different seed for every run. The log shows it, and the same seed gives the same plan again.
-          - { name: chaos, run: make chaos SEED=${{ github.run_number }} }
+          - { name: chaos, run: "make chaos SEED=${{ github.run_number }}" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
