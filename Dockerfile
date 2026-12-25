@@ -6,9 +6,10 @@
 FROM golang:1.27-alpine AS build-server
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
 COPY server server
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /estafet ./server/cmd/estafet
+# Fetches only the modules that the server needs. After a broken connection, the next build goes on where this one stopped.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /estafet ./server/cmd/estafet
 
 FROM scratch AS server
 COPY --from=build-server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
