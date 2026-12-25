@@ -2,13 +2,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import pg from "pg";
 import { inject } from "vitest";
 
-import { Client } from "../../src/index.js";
+import { Client, Worker, type Logger, type WorkerOptions } from "../../src/index.js";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const API_KEY = "test-key";
@@ -36,9 +36,9 @@ export class Process {
   }
 
   /** Sends SIGKILL and waits until the process is gone. No clean-up code runs in it. */
-  async kill(): Promise<void> {
+  async kill(): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
     if (this.running) this.child.kill("SIGKILL");
-    await this.exited;
+    return this.exited;
   }
 
   async stop(): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
@@ -54,9 +54,11 @@ export interface ServerOptions {
 
 /** A database with any number of servers and workers, each in a process of its own. */
 export class Cluster {
-  readonly servers: Process[] = [];
+  readonly #servers = new Map<number, Process>();
   readonly #processes: Process[] = [];
-  readonly #ports: number[] = [];
+  readonly #workers: { worker: Worker; ended: Promise<void> }[] = [];
+  readonly #workerLog: string[] = [];
+  readonly #ports = new Map<number, { api: number; metrics: number }>();
   #client: Client | undefined;
 
   private constructor(
@@ -77,13 +79,34 @@ export class Cluster {
     const db = new pg.Pool({ connectionString: url.toString(), max: 5 });
     db.on("error", () => undefined); // the server may be stopped while the pool is idle
     const cluster = new Cluster(url.toString(), db, options);
-    await Promise.all(Array.from({ length: servers }, async () => cluster.startServer()));
+    await Promise.all(Array.from({ length: servers }, async (_, index) => cluster.startServer(index)));
     return cluster;
   }
 
   /** Where the servers are, in the notation of gRPC. */
   get address(): string {
-    return `ipv4:${this.#ports.map((port) => `127.0.0.1:${port}`).join(",")}`;
+    return `ipv4:${[...this.#ports.values()].map(({ api }) => `127.0.0.1:${api}`).join(",")}`;
+  }
+
+  get servers(): Process[] {
+    return [...this.#servers.values()];
+  }
+
+  /** Throws if there is no such server, so that no test can believe it has killed one that did not exist. */
+  server(index: number): Process {
+    const server = this.#servers.get(index);
+    if (!server) throw new Error(`There is no server ${index}`);
+    return server;
+  }
+
+  /** Reads a metric of one server. Adds up its label combinations. */
+  async metric(index: number, name: string): Promise<number> {
+    const response = await fetch(`http://127.0.0.1:${this.#ports.get(index)?.metrics}/metrics`);
+    const lines = (await response.text())
+      .split("\n")
+      .filter((line) => line.startsWith(`${name}{`) || line.startsWith(`${name} `));
+    if (lines.length === 0) throw new Error(`Server ${index} has no metric ${name}`);
+    return lines.reduce((sum, line) => sum + Number(line.slice(line.lastIndexOf(" ") + 1)), 0);
   }
 
   get client(): Client {
@@ -92,21 +115,23 @@ export class Cluster {
   }
 
   /** Starts a server. Pass the index of a stopped server to start it again on its old port. */
-  async startServer(index = this.servers.length, env: Record<string, string> = {}): Promise<Process> {
+  async startServer(index: number, env: Record<string, string> = {}): Promise<Process> {
+    if (this.#servers.get(index)?.running) throw new Error(`Server ${index} is already running`);
     const binary = `${ROOT}/bin/estafet`;
     if (!existsSync(binary)) throw new Error(`${binary} is missing: run "make build" first`);
-    const port = this.#ports[index] ?? (await freePort());
-    this.#ports[index] = port;
+    const ports = this.#ports.get(index) ?? { api: await freePort(), metrics: await freePort() };
+    this.#ports.set(index, ports);
     const server = this.#spawn(`server ${index}`, binary, ["serve"], {
       ESTAFET_DATABASE_URL: this.databaseUrl,
       ESTAFET_API_KEYS: API_KEY,
-      ESTAFET_LISTEN: `127.0.0.1:${port}`,
+      ESTAFET_LISTEN: `127.0.0.1:${ports.api}`,
+      ESTAFET_METRICS_LISTEN: `127.0.0.1:${ports.metrics}`,
       ESTAFET_WORKFLOW_TASK_LEASE: "1s",
       ESTAFET_SCAN_INTERVAL: "50ms",
       ...this.options.env,
       ...env,
     });
-    this.servers[index] = server;
+    this.#servers.set(index, server);
     await this.#waitForOutput(server, "estafet is ready");
     return server;
   }
@@ -119,6 +144,21 @@ export class Cluster {
       ESTAFET_API_KEY: API_KEY,
       ...env,
     });
+  }
+
+  /** Runs a worker inside the test process. The returned function stops it and waits until it has finished. */
+  runWorker(options: Omit<WorkerOptions, "address" | "apiKey">): () => Promise<void> {
+    const write = (message: string, fields?: Record<string, unknown>): void => {
+      this.#workerLog.push(`${message} ${JSON.stringify(fields ?? {})}`);
+    };
+    const logger: Logger = { info: write, warn: write, error: write };
+    const worker = new Worker({ address: this.address, apiKey: API_KEY, handleSignals: false, logger, ...options });
+    const ended = worker.run();
+    this.#workers.push({ worker, ended });
+    return async () => {
+      worker.shutdown();
+      await ended;
+    };
   }
 
   #spawn(name: string, command: string, args: string[], env: Record<string, string>): Process {
@@ -139,10 +179,13 @@ export class Cluster {
 
   /** The log of all processes, for error messages. */
   log(): string {
-    return this.#processes.map((p) => `--- ${p.name} (pid ${p.child.pid})\n${p.output.join("")}`).join("\n");
+    const processes = this.#processes.map((p) => `--- ${p.name} (pid ${p.child.pid})\n${p.output.join("")}`);
+    return [...processes, `--- workers in the test process\n${this.#workerLog.join("\n")}`].join("\n");
   }
 
   async destroy(): Promise<void> {
+    for (const { worker } of this.#workers) worker.shutdown();
+    await Promise.all(this.#workers.map((w) => w.ended));
     this.#client?.close();
     await Promise.all(this.#processes.map((p) => p.kill()));
     await this.db.end();
@@ -153,12 +196,18 @@ export class Cluster {
   }
 }
 
+// Below the ports that the system hands out for outgoing connections. Otherwise somebody could take the port of a server
+// while it is down. Test files that run at the same time have different pool ids.
+let nextPort = 10_000 + 500 * Number(process.env.VITEST_POOL_ID ?? 0);
+
 async function freePort(): Promise<number> {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address() as AddressInfo;
-  server.close();
-  await once(server, "close");
-  return port;
+  for (;;) {
+    const port = nextPort++;
+    const probe = createServer();
+    const free = await new Promise<boolean>((resolve) => {
+      probe.once("error", () => resolve(false));
+      probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+    });
+    if (free) return port;
+  }
 }

@@ -28,17 +28,21 @@ describe("gate 2: three servers and ten workers", () => {
     );
     const results = Promise.all(handles.map((run) => run.result({ timeoutMs: 50_000 })));
 
-    // One server dies and comes back, another one dies for good and is replaced. Two workers die.
+    // Two servers die one after the other and come back. Two workers die for good.
     const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+    const tasksHandedOut = async (server: number): Promise<number> => cluster.metric(server, "estafet_queue_wait_seconds_count");
+    const killed = { code: null, signal: "SIGKILL" };
     await pause(300);
-    await cluster.servers[0]?.kill();
-    await workers[0]?.kill();
-    await pause(300);
-    await cluster.startServer(0);
-    await cluster.servers[1]?.kill();
-    await workers[1]?.kill();
-    await cluster.startServer(3);
+    for (const i of [0, 1]) {
+      expect(await tasksHandedOut(i), `server ${i} was at work before it was killed`).toBeGreaterThan(0);
+      expect(await cluster.server(i).kill()).toEqual(killed);
+      expect(await workers[i]?.kill()).toEqual(killed);
+      await pause(300);
+      await cluster.startServer(i);
+    }
     const attempts = await results;
+    const handedOut = await Promise.all([0, 1, 2].map(tasksHandedOut));
+    for (const n of handedOut) expect(n, "all three servers were at work after the last restart").toBeGreaterThan(0);
 
     // Every run has events 1..n, and exactly one result per activity.
     const { rows: runs } = await cluster.db.query<{ id: string; status: string; next: number; events: number; last: number }>(
@@ -62,7 +66,9 @@ describe("gate 2: three servers and ten workers", () => {
     const log = workers.flatMap((w) => w.output).join("");
     const late = log.split("the lease was lost, the result is dropped").length - 1;
     const total = attempts.reduce((sum, n) => sum + n, 0);
-    console.log(`${RUNS * STEPS} activities, ${total} attempts, ${late} late results rejected`);
+    console.log(
+      `${RUNS * STEPS} activities, ${total} attempts, ${late} late results rejected, tasks per server since its last start: ${handedOut.join(", ")}`,
+    );
     expect(late).toBeGreaterThan(10);
     expect(total).toBeGreaterThan(RUNS * STEPS);
   });
