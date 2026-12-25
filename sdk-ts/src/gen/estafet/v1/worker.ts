@@ -54,6 +54,8 @@ export interface WorkflowTask {
   lastEventId: number;
   /** The first page. If it ends before last_event_id, load the rest with ClientService.GetHistory. */
   history: HistoryEvent[];
+  /** W3C traceparent of the call that started the run. Empty if that call was not traced. */
+  traceContext: string;
 }
 
 export interface CompleteWorkflowTaskRequest {
@@ -158,6 +160,8 @@ export interface ActivityTask {
   leaseMs: number;
   /** JSON. The details of the last heartbeat of an earlier attempt. */
   heartbeatDetails: Buffer;
+  /** W3C traceparent of the call that started the run. Empty if that call was not traced. */
+  traceContext: string;
 }
 
 export interface CompleteActivityTaskRequest {
@@ -410,6 +414,7 @@ function createBaseWorkflowTask(): WorkflowTask {
     startedAt: undefined,
     lastEventId: 0,
     history: [],
+    traceContext: "",
   };
 }
 
@@ -435,6 +440,9 @@ export const WorkflowTask: MessageFns<WorkflowTask> = {
     }
     for (const v of message.history) {
       HistoryEvent.encode(v!, writer.uint32(58).fork()).join();
+    }
+    if (message.traceContext !== "") {
+      writer.uint32(66).string(message.traceContext);
     }
     return writer;
   },
@@ -508,6 +516,14 @@ export const WorkflowTask: MessageFns<WorkflowTask> = {
             message.history.push(HistoryEvent.decode(reader, reader.uint32()));
             continue;
           }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.traceContext = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -534,6 +550,7 @@ export const WorkflowTask: MessageFns<WorkflowTask> = {
     message.startedAt = object.startedAt ?? undefined;
     message.lastEventId = object.lastEventId ?? 0;
     message.history = object.history?.map((e) => HistoryEvent.fromPartial(e)) || [];
+    message.traceContext = object.traceContext ?? "";
     return message;
   },
 };
@@ -1487,6 +1504,7 @@ function createBaseActivityTask(): ActivityTask {
     options: undefined,
     leaseMs: 0,
     heartbeatDetails: Buffer.alloc(0),
+    traceContext: "",
   };
 }
 
@@ -1524,6 +1542,9 @@ export const ActivityTask: MessageFns<ActivityTask> = {
     }
     if (message.heartbeatDetails.length !== 0) {
       writer.uint32(90).bytes(message.heartbeatDetails);
+    }
+    if (message.traceContext !== "") {
+      writer.uint32(98).string(message.traceContext);
     }
     return writer;
   },
@@ -1629,6 +1650,14 @@ export const ActivityTask: MessageFns<ActivityTask> = {
             message.heartbeatDetails = Buffer.from(reader.bytes());
             continue;
           }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.traceContext = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1661,6 +1690,7 @@ export const ActivityTask: MessageFns<ActivityTask> = {
       : undefined;
     message.leaseMs = object.leaseMs ?? 0;
     message.heartbeatDetails = object.heartbeatDetails ?? Buffer.alloc(0);
+    message.traceContext = object.traceContext ?? "";
     return message;
   },
 };

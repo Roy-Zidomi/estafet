@@ -88,13 +88,24 @@ type RunTx struct {
 	before Run // as it was when the lock was granted
 	writes pgx.Batch
 	wakes  map[string]struct{}
+	after  []func()
+}
+
+// AfterCommit registers a function that is called once everything in this transaction is stored.
+func (t *RunTx) AfterCommit(fn func()) { t.after = append(t.after, fn) }
+
+func (t *RunTx) committed() {
+	for _, fn := range t.after {
+		fn()
+	}
 }
 
 // InRunTx locks the run, calls fn, and commits everything that fn recorded, or nothing if it returns an error.
 // The name of the operation is used for failpoints and error messages.
 func (s *Store) InRunTx(ctx context.Context, op string, runID uuid.UUID, fn func(tx *RunTx) error) error {
-	return s.inTx(ctx, op, func(tx pgx.Tx) error {
-		rtx := &RunTx{tx: tx, wakes: map[string]struct{}{}}
+	rtx := &RunTx{wakes: map[string]struct{}{}}
+	err := s.inTx(ctx, op, func(tx pgx.Tx) error {
+		rtx.tx = tx
 		if err := rtx.lock(ctx, runID); err != nil {
 			return err
 		}
@@ -103,6 +114,10 @@ func (s *Store) InRunTx(ctx context.Context, op string, runID uuid.UUID, fn func
 		}
 		return rtx.flush(ctx)
 	})
+	if err == nil {
+		rtx.committed()
+	}
+	return err
 }
 
 func (s *Store) inTx(ctx context.Context, op string, fn func(tx pgx.Tx) error) error {

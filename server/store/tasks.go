@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Roy-Zidomi/estafet/server/internal/failpoint"
 )
 
 // TaskKind tells who has to do the work: workflow code or an activity.
@@ -65,6 +67,7 @@ func (t *Task) HeldUnder(token uuid.UUID, now time.Time) bool {
 // LeaseTask hands the oldest available task of the queue to a worker, or returns nil if there is none.
 // It does not lock the run: it takes one task row, skips rows that are locked, and never waits.
 func (s *Store) LeaseTask(ctx context.Context, kind TaskKind, queue, workerID string) (*Task, error) {
+	failpoint.Hit("lease_task:before_commit")
 	rows, _ := s.pool.Query(ctx, `
 		WITH next AS (
 			SELECT id AS next_id FROM tasks
@@ -84,7 +87,40 @@ func (s *Store) LeaseTask(ctx context.Context, kind TaskKind, queue, workerID st
 	if err != nil {
 		return nil, fmt.Errorf("lease task: %w", err)
 	}
+	failpoint.Hit("lease_task:after_commit")
 	return task, nil
+}
+
+// Heartbeat is the answer to a heartbeat.
+type Heartbeat struct {
+	CancelRequested bool `db:"cancel_requested"`
+	// Lease is how long the lease is valid from now on.
+	Lease time.Duration `db:"lease"`
+}
+
+// Heartbeat extends the lease of an activity, but never beyond its start-to-close timeout. It returns ErrNotFound if
+// the lease is not valid any more.
+//
+// It does not lock the run, because the history does not change. If the lease is being taken away at the same moment,
+// the row lock decides who is first, and the second one sees what the first one did.
+func (s *Store) Heartbeat(ctx context.Context, taskID, leaseToken uuid.UUID, details json.RawMessage) (Heartbeat, error) {
+	failpoint.Hit("heartbeat:before_commit")
+	rows, _ := s.pool.Query(ctx, `
+		UPDATE tasks SET
+			lease_expires_at = least(started_at + start_to_close_ms * interval '1 millisecond',
+				clock_timestamp() + lease_ms * interval '1 millisecond'),
+			heartbeat_details = coalesce($3, heartbeat_details)
+		WHERE id = $1 AND lease_token = $2 AND kind = 'activity' AND lease_expires_at > clock_timestamp()
+		RETURNING cancel_requested, lease_expires_at - clock_timestamp() AS lease`, taskID, leaseToken, details)
+	h, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Heartbeat])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return h, ErrNotFound
+	}
+	if err != nil {
+		return h, fmt.Errorf("heartbeat: %w", err)
+	}
+	failpoint.Hit("heartbeat:after_commit")
+	return h, nil
 }
 
 // ReturnUndelivered gives a leased task back because the worker that asked for it has gone away.
@@ -107,14 +143,53 @@ type TaskRef struct {
 
 // ExpiredLeases lists tasks whose lease has run out. The result is a hint: check again under the run lock.
 func (s *Store) ExpiredLeases(ctx context.Context, limit int) ([]TaskRef, error) {
-	rows, _ := s.pool.Query(ctx, `
+	return s.taskRefs(ctx, "list expired leases", `
 		SELECT id, run_id FROM tasks WHERE lease_token IS NOT NULL AND lease_expires_at <= now()
 		ORDER BY lease_expires_at LIMIT $1`, limit)
+}
+
+// MissedStarts lists activities that nobody has picked up in time. The result is a hint, as above.
+func (s *Store) MissedStarts(ctx context.Context, limit int) ([]TaskRef, error) {
+	return s.taskRefs(ctx, "list missed starts", `
+		SELECT id, run_id FROM tasks WHERE lease_token IS NULL AND start_deadline <= now()
+		ORDER BY start_deadline LIMIT $1`, limit)
+}
+
+func (s *Store) taskRefs(ctx context.Context, what, query string, args ...any) ([]TaskRef, error) {
+	rows, _ := s.pool.Query(ctx, query, args...)
 	refs, err := pgx.CollectRows(rows, pgx.RowToStructByName[TaskRef])
 	if err != nil {
-		return nil, fmt.Errorf("list expired leases: %w", err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	return refs, nil
+}
+
+// QueueState describes the open tasks of one kind in one queue.
+type QueueState struct {
+	Kind      TaskKind `db:"kind"`
+	TaskQueue string   `db:"task_queue"`
+	// Ready tasks wait for a worker, delayed tasks for their next attempt, and leased tasks are being worked on.
+	Ready   int64 `db:"ready"`
+	Delayed int64 `db:"delayed"`
+	Leased  int64 `db:"leased"`
+	// OldestReady is how long the first ready task has been waiting.
+	OldestReady time.Duration `db:"oldest_ready"`
+}
+
+// QueueStates summarises all open tasks.
+func (s *Store) QueueStates(ctx context.Context) ([]QueueState, error) {
+	rows, _ := s.pool.Query(ctx, `
+		SELECT kind, task_queue,
+			count(*) FILTER (WHERE lease_token IS NULL AND available_at <= now()) AS ready,
+			count(*) FILTER (WHERE lease_token IS NULL AND available_at > now()) AS delayed,
+			count(*) FILTER (WHERE lease_token IS NOT NULL) AS leased,
+			coalesce(now() - min(available_at) FILTER (WHERE lease_token IS NULL AND available_at <= now()), interval '0') AS oldest_ready
+		FROM tasks GROUP BY kind, task_queue`)
+	states, err := pgx.CollectRows(rows, pgx.RowToStructByName[QueueState])
+	if err != nil {
+		return nil, fmt.Errorf("queue states: %w", err)
+	}
+	return states, nil
 }
 
 // OpenTasks lists the tasks of a run.

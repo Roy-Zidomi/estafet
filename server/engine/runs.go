@@ -55,6 +55,7 @@ func (e *Engine) StartRun(ctx context.Context, r StartRequest) (runID uuid.UUID,
 			WorkflowID: r.WorkflowID, WorkflowType: r.WorkflowType, TaskQueue: r.TaskQueue, Input: r.Input,
 		}, nil)
 		tx.EnsureWorkflowTask(e.cfg.WorkflowTaskLease)
+		tx.AfterCommit(e.metrics.RunsStarted.WithLabelValues(r.WorkflowType).Inc)
 		return nil
 	})
 	if err != nil {

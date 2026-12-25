@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Roy-Zidomi/estafet/server/metrics"
 	"github.com/Roy-Zidomi/estafet/server/store"
 )
 
@@ -27,13 +28,15 @@ type Config struct {
 	WorkflowTaskLease time.Duration
 	// MaxHistoryEvents can be lowered in tests.
 	MaxHistoryEvents int64
+	Metrics          *metrics.Metrics
 }
 
 // Engine implements the operations on runs. It keeps no state of its own.
 type Engine struct {
-	store  *store.Store
-	cfg    Config
-	random func() float64
+	store   *store.Store
+	cfg     Config
+	metrics *metrics.Metrics
+	random  func() float64
 }
 
 // New creates an engine.
@@ -44,7 +47,10 @@ func New(s *store.Store, cfg Config) *Engine {
 	if cfg.MaxHistoryEvents <= 0 || cfg.MaxHistoryEvents > MaxHistoryEvents {
 		cfg.MaxHistoryEvents = MaxHistoryEvents
 	}
-	return &Engine{store: s, cfg: cfg, random: rand.Float64}
+	if cfg.Metrics == nil {
+		cfg.Metrics = metrics.Discard()
+	}
+	return &Engine{store: s, cfg: cfg, metrics: cfg.Metrics, random: rand.Float64}
 }
 
 // errHistoryFull aborts a transaction that would leave no room for the event that closes the run.
@@ -108,6 +114,10 @@ func (e *Engine) closeRun(tx *store.RunTx, status store.RunStatus, p EventPayloa
 	}
 	tx.DeleteAllTasks()
 	tx.Wake(store.RunClosedKey(tx.Run.ID))
+	duration := now.Sub(tx.Run.CreatedAt).Seconds()
+	tx.AfterCommit(func() {
+		e.metrics.RunDuration.WithLabelValues(tx.Run.WorkflowType, string(status)).Observe(duration)
+	})
 }
 
 func checkPayload(name string, data json.RawMessage) error {

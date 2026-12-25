@@ -75,6 +75,7 @@ func (s *workerService) PollWorkflowTask(ctx context.Context, req *pb.PollWorkfl
 		StartedAt:    timestamppb.New(*t.Task.StartedAt),
 		LastEventId:  t.LastEventID,
 		History:      history,
+		TraceContext: t.Run.TraceContext,
 	}}, nil
 }
 
@@ -127,6 +128,7 @@ func (s *workerService) PollActivityTask(ctx context.Context, req *pb.PollActivi
 		Options:          optionsToProto(options),
 		LeaseMs:          t.Task.LeaseMS,
 		HeartbeatDetails: t.Task.HeartbeatDetails,
+		TraceContext:     t.Run.TraceContext,
 	}}, nil
 }
 
@@ -151,6 +153,18 @@ func (s *workerService) FailActivityTask(ctx context.Context, req *pb.FailActivi
 		return nil, err
 	}
 	return &pb.FailActivityTaskResponse{WillRetry: willRetry}, nil
+}
+
+func (s *workerService) HeartbeatActivityTask(ctx context.Context, req *pb.HeartbeatActivityTaskRequest) (*pb.HeartbeatActivityTaskResponse, error) {
+	lease, err := leaseFromProto(req.Lease)
+	if err != nil {
+		return nil, err
+	}
+	h, err := s.engine.Heartbeat(ctx, lease, req.Details)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.HeartbeatActivityTaskResponse{CancelRequested: h.CancelRequested, LeaseMs: h.Lease.Milliseconds()}, nil
 }
 
 func leaseToProto(t *store.Task) *pb.TaskLease {

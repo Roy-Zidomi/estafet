@@ -63,6 +63,7 @@ const eventColumns = `run_id, event_id, type, payload, lease_token, created_at`
 // and that run is returned with created = false.
 func (s *Store) CreateRun(ctx context.Context, run Run, fn func(tx *RunTx) error) (existing Run, created bool, err error) {
 	for {
+		var rtx *RunTx
 		err = s.inTx(ctx, "start_run", func(tx pgx.Tx) error {
 			created = false
 			var now time.Time
@@ -82,7 +83,7 @@ func (s *Store) CreateRun(ctx context.Context, run Run, fn func(tx *RunTx) error
 				return fmt.Errorf("insert run: %w", err)
 			}
 			run.Status, run.NextEventID, run.CreatedAt = StatusRunning, 1, now
-			rtx := &RunTx{Run: run, Now: now, tx: tx, wakes: map[string]struct{}{}}
+			rtx = &RunTx{Run: run, Now: now, tx: tx, wakes: map[string]struct{}{}}
 			if err := fn(rtx); err != nil {
 				return err
 			}
@@ -92,6 +93,9 @@ func (s *Store) CreateRun(ctx context.Context, run Run, fn func(tx *RunTx) error
 		// The run that caused the conflict closed before it could be read. The workflow id is free now: try again.
 		if errors.Is(err, ErrNotFound) {
 			continue
+		}
+		if err == nil && created {
+			rtx.committed()
 		}
 		return existing, created, err
 	}

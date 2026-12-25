@@ -54,6 +54,8 @@ message WorkflowTask {
   int64 last_event_id = 6;
   // The first page. If it ends before last_event_id, load the rest with ClientService.GetHistory.
   repeated HistoryEvent history = 7;
+  // W3C traceparent of the call that started the run. Empty if that call was not traced.
+  string trace_context = 8;
 }
 
 message CompleteWorkflowTaskRequest {
@@ -147,6 +149,8 @@ message ActivityTask {
   int64 lease_ms = 10;
   // JSON. The details of the last heartbeat of an earlier attempt.
   bytes heartbeat_details = 11;
+  // W3C traceparent of the call that started the run. Empty if that call was not traced.
+  string trace_context = 12;
 }
 
 message CompleteActivityTaskRequest {

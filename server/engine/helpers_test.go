@@ -182,6 +182,14 @@ func inParallel(n int, fn func(i int)) {
 	done.Wait()
 }
 
+// pass moves all open tasks into the past, as if d had gone by. Tests that use it do not depend on how fast the machine is.
+func (f *fixture) pass(d time.Duration) {
+	f.t.Helper()
+	_, err := f.store.Pool().Exec(f.t.Context(), `UPDATE tasks SET created_at = created_at - $1::interval, available_at = available_at - $1::interval,
+		started_at = started_at - $1::interval, lease_expires_at = lease_expires_at - $1::interval, start_deadline = start_deadline - $1::interval`, d)
+	f.ok(err)
+}
+
 // expireLease lets the lease of a task run out without waiting for it.
 func (f *fixture) expireLease(t *store.Task) {
 	f.t.Helper()

@@ -53,7 +53,7 @@ type WorkflowTask struct {
 
 // LeaseWorkflowTask hands out the next workflow task of a queue, or nil if there is none.
 func (e *Engine) LeaseWorkflowTask(ctx context.Context, queue, workerID string) (*WorkflowTask, error) {
-	task, err := e.store.LeaseTask(ctx, store.KindWorkflow, queue, workerID)
+	task, err := e.lease(ctx, store.KindWorkflow, queue, workerID)
 	if err != nil || task == nil {
 		return nil, err
 	}
@@ -67,6 +67,15 @@ func (e *Engine) LeaseWorkflowTask(ctx context.Context, queue, workerID string) 
 		return nil, err
 	}
 	return &WorkflowTask{Task: *task, Run: run, LastEventID: last, History: history}, nil
+}
+
+func (e *Engine) lease(ctx context.Context, kind store.TaskKind, queue, workerID string) (*store.Task, error) {
+	task, err := e.store.LeaseTask(ctx, kind, queue, workerID)
+	if err != nil || task == nil {
+		return nil, err
+	}
+	e.metrics.QueueWait.WithLabelValues(string(kind)).Observe(task.StartedAt.Sub(task.AvailableAt).Seconds())
+	return task, nil
 }
 
 // ReturnUndelivered gives a task back when the worker that polled for it has gone away in the meantime.
@@ -93,7 +102,7 @@ func leasedTask(ctx context.Context, tx *store.RunTx, l Lease, kind store.TaskKi
 
 // repeated turns ErrLeaseLost into success if the same lease has already recorded its outcome. That happens when the
 // server died, or the connection broke, after the commit and the worker reports again.
-func (e *Engine) repeated(ctx context.Context, l Lease, err error) error {
+func (e *Engine) repeated(ctx context.Context, l Lease, kind store.TaskKind, err error) error {
 	if !errors.Is(err, ErrLeaseLost) {
 		return err
 	}
@@ -104,6 +113,7 @@ func (e *Engine) repeated(ctx context.Context, l Lease, err error) error {
 	if done {
 		return nil
 	}
+	e.metrics.LateReports.WithLabelValues(string(kind)).Inc()
 	return err
 }
 
@@ -129,6 +139,7 @@ func (e *Engine) CompleteWorkflowTask(ctx context.Context, l Lease, lastSeen int
 		closing := len(cmds) > 0 && cmds[len(cmds)-1].closesRun()
 		if closing && lastSeen < latest {
 			tx.RequeueTask(task, store.Requeue{})
+			tx.AfterCommit(e.metrics.ClosesRefused.Inc)
 			rejected = true
 			return nil
 		}
@@ -146,7 +157,7 @@ func (e *Engine) CompleteWorkflowTask(ctx context.Context, l Lease, lastSeen int
 		}
 		return nil
 	})
-	return rejected, e.repeated(ctx, l, err)
+	return rejected, e.repeated(ctx, l, store.KindWorkflow, err)
 }
 
 func (e *Engine) apply(tx *store.RunTx, c Command) {
@@ -236,6 +247,7 @@ func (e *Engine) FailWorkflowTask(ctx context.Context, l Lease, f Failure, relea
 			return nil
 		}
 		tx.RequeueTask(task, store.Requeue{Delay: workflowTaskBackoff(task.Attempt), Failure: toJSON(f), CountAttempt: true})
+		tx.AfterCommit(e.metrics.DecisionsFailed.WithLabelValues(tx.Run.WorkflowType).Inc)
 		return nil
 	})
 }

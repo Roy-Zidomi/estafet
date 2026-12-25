@@ -30,6 +30,7 @@ func Run(ctx context.Context, e *engine.Engine, cfg Config, log *slog.Logger) {
 	}
 	loops := map[string]func(context.Context, int) (int, error){
 		"expired leases": e.ReapExpiredLeases,
+		"missed starts":  e.FailMissedStarts,
 	}
 	var wg sync.WaitGroup
 	for name, scan := range loops {

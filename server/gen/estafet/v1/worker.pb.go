@@ -190,7 +190,9 @@ type WorkflowTask struct {
 	// The worker must replay exactly the events 1 to last_event_id.
 	LastEventId int64 `protobuf:"varint,6,opt,name=last_event_id,json=lastEventId,proto3" json:"last_event_id,omitempty"`
 	// The first page. If it ends before last_event_id, load the rest with ClientService.GetHistory.
-	History       []*HistoryEvent `protobuf:"bytes,7,rep,name=history,proto3" json:"history,omitempty"`
+	History []*HistoryEvent `protobuf:"bytes,7,rep,name=history,proto3" json:"history,omitempty"`
+	// W3C traceparent of the call that started the run. Empty if that call was not traced.
+	TraceContext  string `protobuf:"bytes,8,opt,name=trace_context,json=traceContext,proto3" json:"trace_context,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -272,6 +274,13 @@ func (x *WorkflowTask) GetHistory() []*HistoryEvent {
 		return x.History
 	}
 	return nil
+}
+
+func (x *WorkflowTask) GetTraceContext() string {
+	if x != nil {
+		return x.TraceContext
+	}
+	return ""
 }
 
 type CompleteWorkflowTaskRequest struct {
@@ -1046,8 +1055,10 @@ type ActivityTask struct {
 	LeaseMs int64 `protobuf:"varint,10,opt,name=lease_ms,json=leaseMs,proto3" json:"lease_ms,omitempty"`
 	// JSON. The details of the last heartbeat of an earlier attempt.
 	HeartbeatDetails []byte `protobuf:"bytes,11,opt,name=heartbeat_details,json=heartbeatDetails,proto3" json:"heartbeat_details,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// W3C traceparent of the call that started the run. Empty if that call was not traced.
+	TraceContext  string `protobuf:"bytes,12,opt,name=trace_context,json=traceContext,proto3" json:"trace_context,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ActivityTask) Reset() {
@@ -1155,6 +1166,13 @@ func (x *ActivityTask) GetHeartbeatDetails() []byte {
 		return x.HeartbeatDetails
 	}
 	return nil
+}
+
+func (x *ActivityTask) GetTraceContext() string {
+	if x != nil {
+		return x.TraceContext
+	}
+	return ""
 }
 
 type CompleteActivityTaskRequest struct {
@@ -1473,7 +1491,7 @@ const file_estafet_v1_worker_proto_rawDesc = "" +
 	"task_queue\x18\x01 \x01(\tR\ttaskQueue\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\"H\n" +
 	"\x18PollWorkflowTaskResponse\x12,\n" +
-	"\x04task\x18\x01 \x01(\v2\x18.estafet.v1.WorkflowTaskR\x04task\"\xae\x02\n" +
+	"\x04task\x18\x01 \x01(\v2\x18.estafet.v1.WorkflowTaskR\x04task\"\xd3\x02\n" +
 	"\fWorkflowTask\x12+\n" +
 	"\x05lease\x18\x01 \x01(\v2\x15.estafet.v1.TaskLeaseR\x05lease\x12\x1f\n" +
 	"\vworkflow_id\x18\x02 \x01(\tR\n" +
@@ -1483,7 +1501,8 @@ const file_estafet_v1_worker_proto_rawDesc = "" +
 	"\n" +
 	"started_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12\"\n" +
 	"\rlast_event_id\x18\x06 \x01(\x03R\vlastEventId\x122\n" +
-	"\ahistory\x18\a \x03(\v2\x18.estafet.v1.HistoryEventR\ahistory\"\xa8\x01\n" +
+	"\ahistory\x18\a \x03(\v2\x18.estafet.v1.HistoryEventR\ahistory\x12#\n" +
+	"\rtrace_context\x18\b \x01(\tR\ftraceContext\"\xa8\x01\n" +
 	"\x1bCompleteWorkflowTaskRequest\x12+\n" +
 	"\x05lease\x18\x01 \x01(\v2\x15.estafet.v1.TaskLeaseR\x05lease\x12+\n" +
 	"\x12last_seen_event_id\x18\x02 \x01(\x03R\x0flastSeenEventId\x12/\n" +
@@ -1530,7 +1549,7 @@ const file_estafet_v1_worker_proto_rawDesc = "" +
 	"task_queue\x18\x01 \x01(\tR\ttaskQueue\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\"H\n" +
 	"\x18PollActivityTaskResponse\x12,\n" +
-	"\x04task\x18\x01 \x01(\v2\x18.estafet.v1.ActivityTaskR\x04task\"\x9f\x03\n" +
+	"\x04task\x18\x01 \x01(\v2\x18.estafet.v1.ActivityTaskR\x04task\"\xc4\x03\n" +
 	"\fActivityTask\x12+\n" +
 	"\x05lease\x18\x01 \x01(\v2\x15.estafet.v1.TaskLeaseR\x05lease\x12\x1f\n" +
 	"\vworkflow_id\x18\x02 \x01(\tR\n" +
@@ -1545,7 +1564,8 @@ const file_estafet_v1_worker_proto_rawDesc = "" +
 	"\aoptions\x18\t \x01(\v2\x1b.estafet.v1.ActivityOptionsR\aoptions\x12\x19\n" +
 	"\blease_ms\x18\n" +
 	" \x01(\x03R\aleaseMs\x12+\n" +
-	"\x11heartbeat_details\x18\v \x01(\fR\x10heartbeatDetails\"b\n" +
+	"\x11heartbeat_details\x18\v \x01(\fR\x10heartbeatDetails\x12#\n" +
+	"\rtrace_context\x18\f \x01(\tR\ftraceContext\"b\n" +
 	"\x1bCompleteActivityTaskRequest\x12+\n" +
 	"\x05lease\x18\x01 \x01(\v2\x15.estafet.v1.TaskLeaseR\x05lease\x12\x16\n" +
 	"\x06result\x18\x02 \x01(\fR\x06result\"\x1e\n" +
