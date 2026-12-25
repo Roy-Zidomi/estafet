@@ -8,8 +8,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/Roy-Zidomi/estafet/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/engine"
-	"github.com/Roy-Zidomi/estafet/server/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/metrics"
 	"github.com/Roy-Zidomi/estafet/server/store"
 )

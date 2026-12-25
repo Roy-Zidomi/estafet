@@ -15,10 +15,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/Roy-Zidomi/estafet/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/api"
 	"github.com/Roy-Zidomi/estafet/server/engine"
 	pb "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1"
-	"github.com/Roy-Zidomi/estafet/server/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/telemetry"
 )
 

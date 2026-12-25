@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Roy-Zidomi/estafet/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/engine"
-	"github.com/Roy-Zidomi/estafet/server/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/store"
 )
 

@@ -17,10 +17,10 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/Roy-Zidomi/estafet/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/api"
 	"github.com/Roy-Zidomi/estafet/server/engine"
 	pb "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1"
-	"github.com/Roy-Zidomi/estafet/server/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/store"
 )
 

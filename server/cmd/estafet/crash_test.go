@@ -23,9 +23,9 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/Roy-Zidomi/estafet/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/engine"
 	pb "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1"
-	"github.com/Roy-Zidomi/estafet/server/internal/testdb"
 	"github.com/Roy-Zidomi/estafet/server/store"
 )
 
