@@ -11,16 +11,19 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
 
 	"github.com/Roy-Zidomi/estafet/server/engine"
 	pb "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1"
+	"github.com/Roy-Zidomi/estafet/server/metrics"
 )
 
 // Config holds the settings of the gRPC server.
@@ -31,6 +34,7 @@ type Config struct {
 	PollTimeout time.Duration
 	// PollInterval is how often a waiting call looks at the database when no notification arrives.
 	PollInterval time.Duration
+	Metrics      *metrics.Metrics
 }
 
 // Server is the gRPC server.
@@ -51,9 +55,15 @@ func New(e *engine.Engine, hub *Hub, cfg Config, log *slog.Logger, opts ...grpc.
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = time.Second
 	}
+	if cfg.Metrics == nil {
+		cfg.Metrics = metrics.Discard()
+	}
 	s := &Server{health: health.NewServer(), draining: make(chan struct{})}
 	opts = append([]grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(errorInterceptor(log), recoverInterceptor(log), authInterceptor(cfg.APIKeys)),
+		grpc.ChainUnaryInterceptor(metricsInterceptor(cfg.Metrics), errorInterceptor(log), recoverInterceptor(log), authInterceptor(cfg.APIKeys)),
+		grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithFilter(func(info *stats.RPCTagInfo) bool {
+			return !isWaiting(info.FullMethodName)
+		}))),
 		grpc.MaxRecvMsgSize(maxMessageBytes),
 		grpc.MaxSendMsgSize(maxMessageBytes),
 		// Notice clients behind a dead network, and allow clients to check for a dead server.
@@ -88,6 +98,31 @@ func (s *Server) Shutdown(ctx context.Context) {
 	}
 }
 
+// isWaiting recognises calls that spend most of their time waiting. Their duration says nothing about the server.
+func isWaiting(method string) bool {
+	switch method {
+	case pb.WorkerService_PollWorkflowTask_FullMethodName, pb.WorkerService_PollActivityTask_FullMethodName,
+		pb.ClientService_WaitRun_FullMethodName:
+		return true
+	}
+	return strings.HasPrefix(method, healthPrefix)
+}
+
+func metricsInterceptor(m *metrics.Metrics) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if isWaiting(info.FullMethod) {
+			return handler(ctx, req)
+		}
+		start := time.Now()
+		resp, err := handler(ctx, req)
+		method := info.FullMethod[strings.LastIndexByte(info.FullMethod, '/')+1:]
+		m.RPCDuration.WithLabelValues(method, status.Code(err).String()).Observe(time.Since(start).Seconds())
+		return resp, err
+	}
+}
+
+const healthPrefix = "/grpc.health.v1.Health/"
+
 func authInterceptor(keys []string) grpc.UnaryServerInterceptor {
 	// Comparing hashes makes the time independent of the length and the content of the key.
 	hashes := make([][sha256.Size]byte, len(keys))
@@ -95,7 +130,7 @@ func authInterceptor(keys []string) grpc.UnaryServerInterceptor {
 		hashes[i] = sha256.Sum256([]byte(key))
 	}
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if strings.HasPrefix(info.FullMethod, "/grpc.health.v1.Health/") {
+		if strings.HasPrefix(info.FullMethod, healthPrefix) {
 			return handler(ctx, req)
 		}
 		md, _ := metadata.FromIncomingContext(ctx)

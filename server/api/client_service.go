@@ -11,6 +11,7 @@ import (
 	"github.com/Roy-Zidomi/estafet/server/engine"
 	pb "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1"
 	"github.com/Roy-Zidomi/estafet/server/store"
+	"github.com/Roy-Zidomi/estafet/server/telemetry"
 )
 
 type clientService struct {
@@ -26,6 +27,7 @@ func (s *clientService) StartRun(ctx context.Context, req *pb.StartRunRequest) (
 		TaskQueue:    req.TaskQueue,
 		Input:        req.Input,
 		RequestID:    req.RequestId,
+		TraceContext: telemetry.TraceParent(ctx),
 	})
 	if err != nil {
 		return nil, err

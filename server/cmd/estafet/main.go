@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -18,13 +19,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health/grpc_health_v1"
 
 	"github.com/Roy-Zidomi/estafet/server/api"
 	"github.com/Roy-Zidomi/estafet/server/engine"
+	"github.com/Roy-Zidomi/estafet/server/metrics"
 	"github.com/Roy-Zidomi/estafet/server/store"
+	"github.com/Roy-Zidomi/estafet/server/telemetry"
 	"github.com/Roy-Zidomi/estafet/server/timer"
 )
 
@@ -58,12 +63,13 @@ func run() (exitCode int) {
 }
 
 type config struct {
-	databaseURL string
-	listen      string
-	dbMaxConns  int32
-	engine      engine.Config
-	api         api.Config
-	timer       timer.Config
+	databaseURL   string
+	listen        string
+	metricsListen string // empty means no metrics endpoint
+	dbMaxConns    int32
+	engine        engine.Config
+	api           api.Config
+	timer         timer.Config
 }
 
 func loadConfig() (config, error) {
@@ -91,10 +97,11 @@ func loadConfig() (config, error) {
 		return n
 	}
 	cfg := config{
-		databaseURL: os.Getenv("ESTAFET_DATABASE_URL"),
-		listen:      envOr("ESTAFET_LISTEN", ":7233"),
-		dbMaxConns:  int32(integer("ESTAFET_DB_MAX_CONNS", 20)),
-		engine:      engine.Config{WorkflowTaskLease: duration("ESTAFET_WORKFLOW_TASK_LEASE")},
+		databaseURL:   os.Getenv("ESTAFET_DATABASE_URL"),
+		listen:        envOr("ESTAFET_LISTEN", ":7233"),
+		metricsListen: os.Getenv("ESTAFET_METRICS_LISTEN"),
+		dbMaxConns:    int32(integer("ESTAFET_DB_MAX_CONNS", 20)),
+		engine:        engine.Config{WorkflowTaskLease: duration("ESTAFET_WORKFLOW_TASK_LEASE")},
 		api: api.Config{
 			PollTimeout:  duration("ESTAFET_POLL_TIMEOUT"),
 			PollInterval: duration("ESTAFET_POLL_INTERVAL"),
@@ -140,6 +147,17 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	if len(cfg.api.APIKeys) == 0 {
 		return errors.New("ESTAFET_API_KEYS is not set: the server does not start without authentication")
 	}
+	stopTracing, err := telemetry.Start(ctx)
+	if err != nil {
+		return fmt.Errorf("tracing: %w", err)
+	}
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := stopTracing(flushCtx); err != nil {
+			log.Warn("some traces were not exported", "error", err)
+		}
+	}()
 	s, err := store.Open(ctx, cfg.databaseURL, cfg.dbMaxConns)
 	if err != nil {
 		return err
@@ -147,6 +165,17 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	defer s.Close()
 	if err := waitForDatabase(ctx, s, log); err != nil {
 		return err
+	}
+	if cfg.metricsListen != "" {
+		registry := prometheus.NewRegistry()
+		m := metrics.New(registry)
+		metrics.RegisterStore(registry, s)
+		cfg.engine.Metrics, cfg.api.Metrics = m, m
+		stopMetrics, err := serveMetrics(cfg.metricsListen, registry, log)
+		if err != nil {
+			return err
+		}
+		defer stopMetrics()
 	}
 
 	e := engine.New(s, cfg.engine)
@@ -182,6 +211,25 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	stopBackground()
 	<-loopsDone
 	return nil
+}
+
+// serveMetrics answers GET /metrics on an address of its own, which does not need to be public.
+func serveMetrics(address string, registry *prometheus.Registry, log *slog.Logger) (stop func(), err error) {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("metrics: listen on %s: %w", address, err)
+	}
+	mux := http.NewServeMux()
+	// If the database is down, the numbers that do not come from it are still there.
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{ErrorHandling: promhttp.ContinueOnError}))
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics endpoint stopped", "error", err)
+		}
+	}()
+	log.Info("metrics are ready", "listen", listener.Addr().String())
+	return func() { _ = server.Close() }, nil
 }
 
 // waitForDatabase retries until PostgreSQL answers and the schema is up to date. PostgreSQL may start later than we do.
