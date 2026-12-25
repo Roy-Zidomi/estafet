@@ -140,7 +140,7 @@ Hasil tes (PostgreSQL asli lewat testcontainers):
 | Dashboard dengan browser (Playwright), termasuk aksesibilitas WCAG 2.2 AA di tema terang dan gelap | 20/20 lulus |
 | Seluruh tes SDK | 126/126 lulus |
 
-Diuji balik: 8 dari 8 kerusakan di workflow tiket tertangkap, dan 13 dari 15 kerusakan di dashboard. Dua sisanya menghapus pemeriksaan sesi di
+Diuji balik: 8 dari 8 kerusakan di workflow tiket tertangkap, dan 11 dari 13 kerusakan di dashboard. Dua sisanya menghapus pemeriksaan sesi di
 halaman; `proxy.ts` sudah menolak permintaan itu lebih dulu. Sebaliknya juga diperiksa: tanpa `proxy.ts`, halaman dan rute tetap tidak
 memberikan data.
 
