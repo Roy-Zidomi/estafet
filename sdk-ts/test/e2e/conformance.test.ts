@@ -19,8 +19,13 @@ const flaky = activity("flaky", quick, async (_: null, ctx): Promise<number> => 
 const refuse = activity("refuse", quick, async (_: null): Promise<void> => {
   throw new ActivityError("no seats", { type: "SoldOut", retryable: false, details: { left: 0 } });
 });
+/**
+ * The runs whose activity may stop. A cancellation reaches the workflow and the activity at the same time, and either of them
+ * can be faster. Both orders are correct, but a comparison needs the same one on both sides.
+ */
+const mayStop = new Set<string>();
 const untilStopped = activity("untilStopped", { ...quick, heartbeat: "300ms" }, async (_: null, ctx): Promise<void> => {
-  while (!ctx.signal.aborted) {
+  while (!ctx.signal.aborted || !mayStop.has(ctx.runId)) {
     ctx.heartbeat();
     await sleep(20);
   }
@@ -60,6 +65,7 @@ const cancelledWait = workflow("cancelledWait", async (ctx) => {
 
 /** The same handle for a run on a real server and a run in memory. */
 interface Driver {
+  runId: string;
   history(): Promise<RecordedHistory>;
   signal: { paid(id: string): Promise<unknown>; nudge(): Promise<unknown> };
   cancel(): Promise<unknown>;
@@ -98,6 +104,7 @@ describe("S-06 a run in memory behaves like a run on a server", () => {
   async function onServer(definition: AnyWorkflow, input: unknown): Promise<Driver> {
     const run = await cluster.client.start(definition, { workflowId: definition.name, taskQueue: "main", input });
     return {
+      runId: run.runId,
       history: async () => run.exportHistory(),
       signal: {
         paid: async (id) => run.signal(paid, { id }, { signalId: id }),
@@ -121,6 +128,7 @@ describe("S-06 a run in memory behaves like a run on a server", () => {
     const run = startTestRun(definition, { input, activities });
     let step: Promise<void> | undefined;
     return {
+      runId: run.runId,
       history: async () => Promise.resolve(run.history),
       signal: {
         paid: async (id) => {
@@ -177,6 +185,8 @@ describe("S-06 a run in memory behaves like a run on a server", () => {
         await d.until("activityScheduled", 1);
         await sleep(100); // it is running now
         await d.cancel();
+        await d.until("workflowTaskCompleted", 2); // the workflow knows
+        mayStop.add(d.runId);
       },
     },
     {
