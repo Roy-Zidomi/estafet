@@ -1,0 +1,181 @@
+syntax = "proto3";
+
+package estafet.v1;
+
+import "estafet/v1/history.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1;estafetv1";
+
+// WorkerService hands out work and records results.
+//
+// A task is leased, not given away: every call that reports on a task needs the lease_token from the poll. When the
+// lease has expired the call fails with ABORTED and "estafet-reason: LEASE_LOST", and the result must be dropped.
+service WorkerService {
+  // Long poll. Returns an empty response when there was no work.
+  rpc PollWorkflowTask(PollWorkflowTaskRequest) returns (PollWorkflowTaskResponse);
+  rpc CompleteWorkflowTask(CompleteWorkflowTaskRequest) returns (CompleteWorkflowTaskResponse);
+  // Reports that the worker could not make a decision. The run stays open and the task is retried.
+  rpc FailWorkflowTask(FailWorkflowTaskRequest) returns (FailWorkflowTaskResponse);
+
+  // Long poll. Returns an empty response when there was no work.
+  rpc PollActivityTask(PollActivityTaskRequest) returns (PollActivityTaskResponse);
+  rpc CompleteActivityTask(CompleteActivityTaskRequest) returns (CompleteActivityTaskResponse);
+  // Reports a failed attempt. The server applies the retry policy.
+  rpc FailActivityTask(FailActivityTaskRequest) returns (FailActivityTaskResponse);
+  // Extends the lease of a running activity and tells the worker whether the run was cancelled.
+  rpc HeartbeatActivityTask(HeartbeatActivityTaskRequest) returns (HeartbeatActivityTaskResponse);
+}
+
+// Identifies one lease of one task.
+message TaskLease {
+  string run_id = 1;
+  string task_id = 2;
+  string lease_token = 3;
+}
+
+message PollWorkflowTaskRequest {
+  string task_queue = 1;
+  // Shown in the dashboard and in the history. Must be unique per process.
+  string worker_id = 2;
+}
+
+message PollWorkflowTaskResponse {
+  WorkflowTask task = 1;
+}
+
+message WorkflowTask {
+  TaskLease lease = 1;
+  string workflow_id = 2;
+  string workflow_type = 3;
+  int32 attempt = 4;
+  google.protobuf.Timestamp started_at = 5;
+  // The worker must replay exactly the events 1 to last_event_id.
+  int64 last_event_id = 6;
+  // The first page. If it ends before last_event_id, load the rest with ClientService.GetHistory.
+  repeated HistoryEvent history = 7;
+}
+
+message CompleteWorkflowTaskRequest {
+  TaskLease lease = 1;
+  // The number of the last event that was replayed.
+  int64 last_seen_event_id = 2;
+  repeated Command commands = 3;
+}
+
+message CompleteWorkflowTaskResponse {
+  // True when the commands would have closed the run although newer events exist. Nothing was recorded, and the
+  // workflow task was queued again.
+  bool rejected_unseen_events = 1;
+}
+
+message Command {
+  oneof command {
+    ScheduleActivity schedule_activity = 1;
+    StartTimer start_timer = 2;
+    CancelTimer cancel_timer = 3;
+    CompleteRun complete_run = 4;
+    FailRun fail_run = 5;
+    // Closes a run as cancelled. Only valid after cancellation was requested.
+    ConfirmCancel confirm_cancel = 6;
+  }
+}
+
+message ScheduleActivity {
+  int64 activity_id = 1;
+  string activity_type = 2;
+  // Empty means the queue of the run.
+  string task_queue = 3;
+  // JSON.
+  bytes input = 4;
+  ActivityOptions options = 5;
+  bool shielded = 6;
+}
+
+message StartTimer {
+  int64 timer_id = 1;
+  int64 duration_ms = 2;
+}
+
+message CancelTimer {
+  int64 timer_id = 1;
+}
+
+message CompleteRun {
+  // JSON.
+  bytes result = 1;
+}
+
+message FailRun {
+  Failure failure = 1;
+}
+
+message ConfirmCancel {}
+
+message FailWorkflowTaskRequest {
+  TaskLease lease = 1;
+  Failure failure = 2;
+  // The worker is shutting down. The task is available again immediately and the failure is not counted.
+  bool released = 3;
+}
+
+message FailWorkflowTaskResponse {}
+
+message PollActivityTaskRequest {
+  string task_queue = 1;
+  string worker_id = 2;
+}
+
+message PollActivityTaskResponse {
+  ActivityTask task = 1;
+}
+
+message ActivityTask {
+  TaskLease lease = 1;
+  string workflow_id = 2;
+  string workflow_type = 3;
+  int64 activity_id = 4;
+  string activity_type = 5;
+  // JSON.
+  bytes input = 6;
+  // 1 for the first attempt.
+  int32 attempt = 7;
+  // The same for every attempt of this activity. Pass it to outside systems.
+  string idempotency_key = 8;
+  ActivityOptions options = 9;
+  // How long the worker may work before it loses the lease, counted from now.
+  int64 lease_ms = 10;
+  // JSON. The details of the last heartbeat of an earlier attempt.
+  bytes heartbeat_details = 11;
+}
+
+message CompleteActivityTaskRequest {
+  TaskLease lease = 1;
+  // JSON.
+  bytes result = 2;
+}
+
+message CompleteActivityTaskResponse {}
+
+message FailActivityTaskRequest {
+  TaskLease lease = 1;
+  Failure failure = 2;
+  // The activity stopped because it was told that the run is cancelled.
+  bool cancelled = 3;
+}
+
+message FailActivityTaskResponse {
+  bool will_retry = 1;
+}
+
+message HeartbeatActivityTaskRequest {
+  TaskLease lease = 1;
+  // JSON.
+  bytes details = 2;
+}
+
+message HeartbeatActivityTaskResponse {
+  bool cancel_requested = 1;
+  // How long the lease is valid from now on.
+  int64 lease_ms = 2;
+}

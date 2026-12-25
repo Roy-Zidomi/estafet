@@ -1,0 +1,23 @@
+version: v2
+clean: true
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: server/gen
+    opt: paths=source_relative
+  - local: ["go", "tool", "protoc-gen-go-grpc"]
+    out: server/gen
+    opt: paths=source_relative
+  - local: protoc-gen-ts_proto
+    out: sdk-ts/src/gen
+    opt:
+      - env=node
+      - esModuleInterop=true
+      - importSuffix=.js
+      - outputServices=grpc-js
+      - outputJsonMethods=false
+      - oneof=unions-value
+      - useExactTypes=false
+      - useDate=true
+      - forceLong=number
+      - removeEnumPrefix=true
+      - stringEnums=false

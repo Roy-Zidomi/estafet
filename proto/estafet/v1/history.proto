@@ -1,0 +1,169 @@
+syntax = "proto3";
+
+package estafet.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Roy-Zidomi/estafet/server/gen/estafet/v1;estafetv1";
+
+// Fields described as "JSON" hold UTF-8 JSON text of at most 1 MiB. Empty means "no value".
+// The server checks that the text is valid and does not interpret it.
+
+enum TimeoutKind {
+  TIMEOUT_KIND_UNSPECIFIED = 0;
+  // The attempt ran longer than start_to_close_timeout_ms.
+  TIMEOUT_KIND_START_TO_CLOSE = 1;
+  // No worker picked the activity up within schedule_to_start_timeout_ms.
+  TIMEOUT_KIND_SCHEDULE_TO_START = 2;
+  // The worker was silent for longer than heartbeat_timeout_ms.
+  TIMEOUT_KIND_HEARTBEAT = 3;
+}
+
+message Failure {
+  // Error class, for example "SeatTaken". Retry policies match on it.
+  string type = 1;
+  string message = 2;
+  string stack = 3;
+  // Set when another attempt cannot help.
+  bool non_retryable = 4;
+  // JSON.
+  bytes details = 5;
+  // Set when the failure is a timeout detected by the server.
+  TimeoutKind timeout = 6;
+}
+
+message RetryPolicy {
+  int64 initial_interval_ms = 1;
+  double backoff_coefficient = 2;
+  int64 max_interval_ms = 3;
+  // 0 means no limit.
+  int32 max_attempts = 4;
+  repeated string non_retryable_types = 5;
+}
+
+message ActivityOptions {
+  // Longest time one attempt may take. Required.
+  int64 start_to_close_timeout_ms = 1;
+  // Longest time in the queue before an attempt starts. 0 means no limit.
+  int64 schedule_to_start_timeout_ms = 2;
+  // Longest silence between heartbeats. 0 means that no heartbeat is expected.
+  int64 heartbeat_timeout_ms = 3;
+  RetryPolicy retry = 4;
+}
+
+message HistoryEvent {
+  // 1, 2, 3, ... without gaps.
+  int64 event_id = 1;
+  google.protobuf.Timestamp event_time = 2;
+  oneof attributes {
+    RunStarted run_started = 10;
+    WorkflowTaskCompleted workflow_task_completed = 11;
+    ActivityScheduled activity_scheduled = 12;
+    ActivityCompleted activity_completed = 13;
+    ActivityFailed activity_failed = 14;
+    ActivityCancelled activity_cancelled = 15;
+    TimerStarted timer_started = 16;
+    TimerFired timer_fired = 17;
+    TimerCancelled timer_cancelled = 18;
+    SignalReceived signal_received = 19;
+    RunCancelRequested run_cancel_requested = 20;
+    RunCompleted run_completed = 21;
+    RunFailed run_failed = 22;
+    RunCancelled run_cancelled = 23;
+  }
+}
+
+message RunStarted {
+  string workflow_id = 1;
+  string workflow_type = 2;
+  string task_queue = 3;
+  // JSON.
+  bytes input = 4;
+}
+
+// Marks the end of one round of decisions. The decision events that follow it were made with exactly the
+// events up to last_seen_event_id known, and replay has to reproduce that.
+message WorkflowTaskCompleted {
+  int64 last_seen_event_id = 1;
+  // When the round started, by the clock of PostgreSQL. This is what ctx.now() returns.
+  google.protobuf.Timestamp started_at = 2;
+  string worker_id = 3;
+  int32 attempt = 4;
+}
+
+message ActivityScheduled {
+  // Numbered by the workflow: 1, 2, 3, ...
+  int64 activity_id = 1;
+  string activity_type = 2;
+  string task_queue = 3;
+  // JSON.
+  bytes input = 4;
+  ActivityOptions options = 5;
+  // Scheduled inside ctx.shield: cancelling the run does not affect it.
+  bool shielded = 6;
+}
+
+message ActivityCompleted {
+  int64 activity_id = 1;
+  int64 scheduled_event_id = 2;
+  // JSON.
+  bytes result = 3;
+  int32 attempt = 4;
+  string worker_id = 5;
+}
+
+message ActivityFailed {
+  int64 activity_id = 1;
+  int64 scheduled_event_id = 2;
+  Failure failure = 3;
+  // Number of attempts that were made.
+  int32 attempt = 4;
+  string worker_id = 5;
+}
+
+message ActivityCancelled {
+  int64 activity_id = 1;
+  int64 scheduled_event_id = 2;
+  // The last failure before the cancellation, if there was one.
+  Failure last_failure = 3;
+}
+
+message TimerStarted {
+  // Numbered by the workflow: 1, 2, 3, ...
+  int64 timer_id = 1;
+  int64 duration_ms = 2;
+  google.protobuf.Timestamp fire_at = 3;
+}
+
+message TimerFired {
+  int64 timer_id = 1;
+  int64 started_event_id = 2;
+}
+
+message TimerCancelled {
+  int64 timer_id = 1;
+}
+
+message SignalReceived {
+  string signal_name = 1;
+  string signal_id = 2;
+  // JSON.
+  bytes payload = 3;
+}
+
+message RunCancelRequested {
+  string reason = 1;
+}
+
+message RunCompleted {
+  // JSON.
+  bytes result = 1;
+}
+
+message RunFailed {
+  Failure failure = 1;
+}
+
+message RunCancelled {
+  string reason = 1;
+}
