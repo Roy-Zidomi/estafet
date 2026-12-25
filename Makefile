@@ -26,6 +26,7 @@ lint: node_modules ## Check style and types
 	golangci-lint run
 	npm run build --workspace sdk-ts
 	npm run typecheck --workspaces --if-present
+	npx tsc -p bench
 	npm run lint
 
 .PHONY: format
@@ -52,6 +53,14 @@ test-tiket: build ## Run the seven cases of the bus ticket example
 test-dashboard: build ## Run the browser tests of the dashboard
 	npx playwright install --only-shell chromium
 	npm test --workspace dashboard
+
+.PHONY: chaos
+chaos: build ## Break everything while 300 tickets are sold, and check the promises
+	go run ./chaos -seed $(or $(SEED),1) -orders $(or $(ORDERS),300) -duration $(or $(DURATION),20s)
+
+.PHONY: bench
+bench: build ## Measure workflows per second and latency (about two minutes)
+	go run ./bench
 
 # The demo only needs Docker. It does not touch the packages and binaries of this folder.
 

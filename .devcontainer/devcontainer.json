@@ -1,0 +1,9 @@
+{
+  "name": "Estafet",
+  "build": { "dockerfile": "Dockerfile" },
+  // The tests start their own PostgreSQL through the Docker of the host.
+  "mounts": ["source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"],
+  "containerEnv": { "TESTCONTAINERS_HOST_OVERRIDE": "host.docker.internal" },
+  "runArgs": ["--add-host=host.docker.internal:host-gateway", "--init"],
+  "postCreateCommand": "npm ci && npx playwright install --with-deps --only-shell chromium"
+}

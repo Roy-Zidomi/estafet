@@ -1,5 +1,5 @@
 # Everything needed to build and test Estafet, so that the host only needs Docker.
-# Used by VS Code ("Reopen in Container") and by `docker compose -f .devcontainer/compose.yaml`.
+# Used by VS Code ("Reopen in Container").
 FROM docker:29-cli AS docker-cli
 
 FROM node:24-trixie-slim AS node
@@ -18,6 +18,8 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
+
+RUN go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
 WORKDIR /work
 CMD ["sleep", "infinity"]

@@ -41,7 +41,9 @@ func (l Load) String() string {
 // Measurement is what one load has shown. Latencies are in milliseconds, from the moment at which the client wanted to
 // start the workflow until it had the result.
 type Measurement struct {
-	Load      Load    `json:"load"`
+	Load Load `json:"load"`
+	// How long a single small commit took just before, in milliseconds. This is the speed of the disk, and it varies.
+	Commit    float64 `json:"commit"`
 	Finished  int     `json:"finished"`
 	PerSecond float64 `json:"perSecond"`
 	P50       float64 `json:"p50"`
@@ -71,8 +73,8 @@ type Cores struct {
 }
 
 func (m Measurement) String() string {
-	return fmt.Sprintf("%s: %.1f finished per s, p50 %.0f ms, p95 %.0f ms, p99 %.0f ms (%s)",
-		m.Load, m.PerSecond, m.P50, m.P95, m.P99, m.sessions())
+	return fmt.Sprintf("%s: %.1f finished per s, p50 %.0f ms, p95 %.0f ms, p99 %.0f ms, one commit %.1f ms (%s)",
+		m.Load, m.PerSecond, m.P50, m.P95, m.P99, m.Commit, m.sessions())
 }
 
 func (m Measurement) sessions() string {
@@ -93,6 +95,10 @@ type sample struct{ wanted, finished time.Time }
 func (w *World) Measure(ctx context.Context, load Load, warmup, duration time.Duration) (Measurement, error) {
 	ctx, cancel := context.WithTimeout(ctx, warmup+duration+2*time.Minute)
 	defer cancel()
+	commit, err := w.commitTime(ctx)
+	if err != nil {
+		return Measurement{}, err
+	}
 	from := time.Now().Add(warmup)
 	to := from.Add(duration)
 
@@ -155,7 +161,7 @@ func (w *World) Measure(ctx context.Context, load Load, warmup, duration time.Du
 	}
 
 	m := after.since(before)
-	m.Load, m.Sessions, m.Statements = load, sessions, statements
+	m.Load, m.Commit, m.Sessions, m.Statements = load, commit, sessions, statements
 	var latencies []float64
 	for _, s := range samples {
 		if !s.finished.Before(from) && s.finished.Before(to) {
@@ -179,6 +185,22 @@ func (w *World) Measure(ctx context.Context, load Load, warmup, duration time.Du
 	slices.Sort(latencies)
 	m.P50, m.P95, m.P99 = percentile(latencies, 50), percentile(latencies, 95), percentile(latencies, 99)
 	return m, nil
+}
+
+// commitTime is the median duration of a commit while nothing else happens.
+func (w *World) commitTime(ctx context.Context) (float64, error) {
+	if _, err := w.db.Exec(ctx, "CREATE TABLE IF NOT EXISTS disk_speed (n int)"); err != nil {
+		return 0, err
+	}
+	times := make([]float64, 100)
+	for i := range times {
+		start := time.Now()
+		if _, err := w.db.Exec(ctx, "INSERT INTO disk_speed VALUES (1)"); err != nil {
+			return 0, err
+		}
+		times[i] = float64(time.Since(start).Microseconds()) / 1000
+	}
+	return median(times), nil
 }
 
 // percentile returns the smallest value that is not exceeded by p percent of all values. The values must be sorted.

@@ -284,7 +284,7 @@ Other failures:
 | All servers are down when a timer is due | The timer row stays `pending`. The first scan after a restart fires it, late but once. |
 | PostgreSQL is down | Calls fail with `UNAVAILABLE`; nothing is acknowledged. Clients and workers retry with backoff. |
 | The connection breaks during `COMMIT` | The server cannot know the outcome and answers `UNAVAILABLE`. The caller retries, and one of the two columns above applies. |
-| A `NOTIFY` is lost | A poller also re-checks the queue on a fixed interval, so work is picked up later, not never. |
+| A wake-up is lost, for example because the server dies right after a commit | A waiting poll also looks at the queue once a second, so work is picked up later, not never. See [ADR 0010](adr/0010-notifications-after-the-commit.md). |
 | Network between worker and server is cut | The worker cannot report. The lease expires, another worker takes over, the late result is rejected. |
 | The workflow code changed while a run was open | The workflow task fails with the event number, the recorded decision and the new one. The run stays open and continues once the code is fixed. |
 

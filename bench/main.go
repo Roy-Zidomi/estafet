@@ -132,10 +132,11 @@ func (r *Result) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n%s, %d servers, %d workers, medians of %d\n\n",
 		r.Machine, r.Size.Binary, r.Size.Servers, r.Size.Workers, r.Repeat)
-	fmt.Fprintf(&b, "%-16s %10s %8s %8s %8s %9s   %s\n", "load", "finished/s", "p50", "p95", "p99", "commits/s", "cores: database, servers, workers")
+	fmt.Fprintf(&b, "%-16s %10s %8s %8s %8s %11s %9s   %s\n",
+		"load", "finished/s", "p50", "p95", "p99", "one commit", "commits/s", "cores: database, servers, workers")
 	for _, m := range r.Measurements {
-		fmt.Fprintf(&b, "%-16s %10.1f %5.0f ms %5.0f ms %5.0f ms %9.0f   %.1f, %.1f, %.1f\n",
-			m.Load, m.PerSecond, m.P50, m.P95, m.P99, m.Commits, m.Cores.Database, m.Cores.Servers, m.Cores.Workers)
+		fmt.Fprintf(&b, "%-16s %10.1f %5.0f ms %5.0f ms %5.0f ms %8.1f ms %9.0f   %.1f, %.1f, %.1f\n",
+			m.Load, m.PerSecond, m.P50, m.P95, m.P99, m.Commit, m.Commits, m.Cores.Database, m.Cores.Servers, m.Cores.Workers)
 	}
 	b.WriteString("\nWhat the database sessions are busy with, average number of sessions:\n")
 	for _, m := range r.Measurements {
@@ -162,6 +163,7 @@ func medians(all []Measurement) Measurement {
 	}
 	m := Measurement{
 		Load:      all[0].Load,
+		Commit:    of(func(m Measurement) float64 { return m.Commit }),
 		PerSecond: of(func(m Measurement) float64 { return m.PerSecond }),
 		P50:       of(func(m Measurement) float64 { return m.P50 }),
 		P95:       of(func(m Measurement) float64 { return m.P95 }),
