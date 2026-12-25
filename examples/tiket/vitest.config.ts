@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     projects: [
-      { test: { name: "unit", include: ["test/workflow.test.ts"] } },
+      // Thousands of random orders take longer than the default of five seconds on a slow machine.
+      { test: { name: "unit", include: ["test/workflow.test.ts"], testTimeout: 60_000 } },
       {
         test: {
           name: "e2e",
