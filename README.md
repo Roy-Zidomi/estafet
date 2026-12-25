@@ -54,7 +54,7 @@ make demo-crash   # order, pay, kill -9 for all servers and workers, start them 
 make demo-stop    # removes everything
 ```
 
-The first `make demo` took about two minutes here, most of it for building. It prints the address and the password of the dashboard.
+The first `make demo` took two to four minutes here, most of it for downloads and building. It prints the address and the password of the dashboard.
 `make demo-crash` kills everything while the ticket service is working. The service is called twice and issues one ticket, because both
 calls carry the same idempotency key.
 
