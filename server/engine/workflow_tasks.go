@@ -109,7 +109,8 @@ func leasedTask(ctx context.Context, tx *store.RunTx, l Lease, kind store.TaskKi
 	if err != nil {
 		return nil, err
 	}
-	if task.Kind != kind || !task.HeldUnder(l.Token, tx.Now) {
+	// DELIBERATELY BROKEN: neither the token nor the expiry of the lease is checked.
+	if task.Kind != kind {
 		return task, ErrLeaseLost
 	}
 	return task, nil
