@@ -44,16 +44,14 @@ func poll[T any](ctx context.Context, s *workerService, kind store.TaskKind, que
 		if ctx.Err() != nil {
 			if err := s.engine.ReturnUndelivered(leaseCtx, taskOf(task)); err != nil {
 				s.log.WarnContext(ctx, "could not return a task, it will come back when the lease expires", "error", err)
+			} else {
+				s.wait.hub.Announce(key)
 			}
 			return false, ctx.Err()
 		}
 		result = task
 		return true, nil
 	})
-	if result != nil {
-		// Where there was one task there may be more. If not, the next poll finds nothing and the chain ends.
-		s.wait.hub.WakeOne(key)
-	}
 	return result, err
 }
 

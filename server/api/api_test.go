@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,22 +37,40 @@ type fixture struct {
 	address string
 }
 
-// setup starts a server on a real port. notifications tells whether it listens to PostgreSQL.
+// setup starts a server with a database of its own. notifications tells whether waiting calls are woken up.
 func setup(t *testing.T, cfg api.Config, notifications bool) *fixture {
 	t.Helper()
 	t.Parallel()
-	s := testdb.New(t)
+	return startServer(t, testdb.URL(t), cfg, notifications)
+}
+
+// startServer starts a server on a real port.
+func startServer(t *testing.T, database string, cfg api.Config, notifications bool) *fixture {
+	t.Helper()
+	s, err := store.Open(t.Context(), database, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if err := s.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	hub := api.NewHub()
 	cfg.APIKeys = []string{apiKey, "secret-2"}
-	server := api.New(engine.New(s, engine.Config{}), hub, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	server := api.New(engine.New(s, engine.Config{}), hub, cfg, log)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() { _ = server.GRPC().Serve(listener) }()
 	if notifications {
+		s.OnWake(hub.Announce)
 		ready := make(chan struct{})
-		go func() { _ = s.Listen(t.Context(), func() { close(ready) }, hub.WakeOne) }()
+		var loops sync.WaitGroup
+		loops.Go(func() { _ = s.Listen(t.Context(), func() { close(ready) }, hub.Receive) })
+		loops.Go(func() { hub.Broadcast(t.Context(), s.Notify, log) })
+		t.Cleanup(loops.Wait)
 		<-ready
 	}
 	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -183,6 +202,51 @@ func TestAPollReturnsAsSoonAsThereIsWork(t *testing.T) {
 				t.Fatalf("the poll took %s", waited)
 			}
 		})
+	}
+}
+
+// The interval is so long that only a message from the other server can end the wait in time.
+func TestACommitOnOneServerWakesCallsOnAnother(t *testing.T) {
+	t.Parallel()
+	cfg := api.Config{PollInterval: time.Hour, PollTimeout: time.Hour}
+	database := testdb.URL(t)
+	a, b := startServer(t, database, cfg, true), startServer(t, database, cfg, true)
+	ctx, cancel := context.WithTimeout(b.ctx(), 20*time.Second)
+	defer cancel()
+
+	polled := make(chan *pb.WorkflowTask, 1)
+	go func() {
+		resp, err := b.tasks.PollWorkflowTask(ctx, &pb.PollWorkflowTaskRequest{TaskQueue: "q", WorkerId: "w"})
+		if err != nil {
+			t.Error(err)
+		}
+		polled <- resp.GetTask()
+	}()
+	time.Sleep(100 * time.Millisecond) // the poll is waiting now
+	id := a.start("order-1", "order")
+	task := <-polled
+	if task.GetLease().GetRunId() != id {
+		t.Fatalf("got %v, want a task of run %s", task, id)
+	}
+
+	ended := make(chan *pb.WaitRunResponse, 1)
+	go func() {
+		resp, err := b.runs.WaitRun(ctx, &pb.WaitRunRequest{Run: &pb.RunRef{RunId: id}})
+		if err != nil {
+			t.Error(err)
+		}
+		ended <- resp
+	}()
+	time.Sleep(100 * time.Millisecond)
+	_, err := a.tasks.CompleteWorkflowTask(a.ctx(), &pb.CompleteWorkflowTaskRequest{
+		Lease: task.Lease, LastSeenEventId: task.LastEventId,
+		Commands: []*pb.Command{{Command: &pb.Command_CompleteRun{CompleteRun: &pb.CompleteRun{Result: []byte("1")}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := <-ended; resp.GetStatus() != pb.RunStatus_RUN_STATUS_COMPLETED {
+		t.Fatalf("got %v", resp)
 	}
 }
 

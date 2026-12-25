@@ -84,7 +84,7 @@ func (s *Store) CreateRun(ctx context.Context, run Run, fn func(tx *RunTx) error
 				return fmt.Errorf("insert run: %w", err)
 			}
 			run.Status, run.NextEventID, run.CreatedAt = StatusRunning, 1, now
-			rtx = &RunTx{Run: run, Now: now, tx: tx, wakes: map[string]struct{}{}}
+			rtx = &RunTx{Run: run, Now: now, tx: tx}
 			if err := fn(rtx); err != nil {
 				return err
 			}
@@ -96,7 +96,7 @@ func (s *Store) CreateRun(ctx context.Context, run Run, fn func(tx *RunTx) error
 			continue
 		}
 		if err == nil && created {
-			rtx.committed()
+			s.committed(rtx)
 		}
 		return existing, created, err
 	}

@@ -26,7 +26,8 @@ var ErrNotFound = errors.New("not found")
 
 // Store gives access to the database.
 type Store struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	onWake func(key string)
 }
 
 // Open connects to PostgreSQL.
@@ -44,8 +45,12 @@ func Open(ctx context.Context, url string, maxConns int32) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	return &Store{pool: pool}, nil
+	return &Store{pool: pool, onWake: func(string) {}}, nil
 }
+
+// OnWake sets the function that is told after a commit what others may be waiting for, see RunTx.Wake. Call it before
+// the store is used.
+func (s *Store) OnWake(fn func(key string)) { s.onWake = fn }
 
 // Close releases all connections.
 func (s *Store) Close() { s.pool.Close() }
@@ -87,23 +92,32 @@ type RunTx struct {
 	tx     pgx.Tx
 	before Run // as it was when the lock was granted
 	writes pgx.Batch
-	wakes  map[string]struct{}
+	wakes  []string
 	after  []func()
 }
 
 // AfterCommit registers a function that is called once everything in this transaction is stored.
 func (t *RunTx) AfterCommit(fn func()) { t.after = append(t.after, fn) }
 
-func (t *RunTx) committed() {
+// Wake tells waiting long polls, once this transaction has committed, that there is something for them. Call it once for
+// every task. It only saves time: if the message gets lost, every poll also looks again on its own.
+//
+// The message is not part of the transaction (ADR 0010).
+func (t *RunTx) Wake(key string) { t.wakes = append(t.wakes, key) }
+
+func (s *Store) committed(t *RunTx) {
 	for _, fn := range t.after {
 		fn()
+	}
+	for _, key := range t.wakes {
+		s.onWake(key)
 	}
 }
 
 // InRunTx locks the run, calls fn, and commits everything that fn recorded, or nothing if it returns an error.
 // The name of the operation is used for failpoints and error messages.
 func (s *Store) InRunTx(ctx context.Context, op string, runID uuid.UUID, fn func(tx *RunTx) error) error {
-	rtx := &RunTx{wakes: map[string]struct{}{}}
+	rtx := &RunTx{}
 	err := s.inTx(ctx, op, func(tx pgx.Tx) error {
 		rtx.tx = tx
 		if err := rtx.lock(ctx, runID); err != nil {
@@ -115,7 +129,7 @@ func (s *Store) InRunTx(ctx context.Context, op string, runID uuid.UUID, fn func
 		return rtx.flush(ctx)
 	})
 	if err == nil {
-		rtx.committed()
+		s.committed(rtx)
 	}
 	return err
 }
@@ -168,10 +182,6 @@ func (t *RunTx) Append(eventType string, payload []byte, lease *uuid.UUID) int64
 	return id
 }
 
-// Wake tells waiting long polls, on this and on other servers, that there is something for them once this
-// transaction has committed. It only saves time: every poll also looks again on its own.
-func (t *RunTx) Wake(key string) { t.wakes[key] = struct{}{} }
-
 func (t *RunTx) flush(ctx context.Context) error {
 	r := &t.Run
 	// Every change of a run adds an event. Without one, only a task was changed.
@@ -182,9 +192,6 @@ func (t *RunTx) flush(ctx context.Context) error {
 			WHERE id = $1`,
 			r.ID, r.NextEventID, r.LastActivityID, r.LastTimerID, r.CancelRequested,
 			r.CancelReason, r.Status, r.Result, r.Failure, r.ClosedAt)
-	}
-	for key := range t.wakes {
-		t.writes.Queue("SELECT pg_notify('"+NotifyChannel+"', $1)", key)
 	}
 	if t.writes.Len() == 0 {
 		return nil

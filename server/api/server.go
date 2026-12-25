@@ -47,7 +47,7 @@ type Server struct {
 // maxMessageBytes leaves room for several payloads of 1 MB in one message.
 const maxMessageBytes = 16 << 20
 
-// New creates the gRPC server. The hub must be fed with notifications from PostgreSQL.
+// New creates the gRPC server. The hub must be told about commits and about the messages of other servers.
 func New(e *engine.Engine, hub *Hub, cfg Config, log *slog.Logger, opts ...grpc.ServerOption) *Server {
 	if cfg.PollTimeout <= 0 {
 		cfg.PollTimeout = 20 * time.Second
@@ -175,19 +175,23 @@ type waiting struct {
 
 // until calls try until it is done, the timeout has passed, or the server shuts down. Between two calls it waits for
 // a wake-up, but never longer than the interval.
-func (w waiting) until(ctx context.Context, key string, timeout time.Duration, try func() (done bool, err error)) error {
+func (w waiting) until(ctx context.Context, key string, timeout time.Duration, try func() (done bool, err error)) (err error) {
 	sub := w.hub.subscribe(key)
-	defer sub.close()
+	// Whether it was woken and has not looked yet, and whether it has found something.
+	woken, done := false, false
+	defer func() { sub.leave(woken, done) }()
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
-		if done, err := try(); done || err != nil {
+		if done, err = try(); done || err != nil {
 			return err
 		}
+		woken = false
 		// The jitter keeps pollers that started together from asking together forever.
 		again := time.NewTimer(w.interval*3/4 + rand.N(w.interval/2))
 		select {
 		case <-sub.wake:
+			woken = true
 		case <-again.C:
 		case <-deadline.C:
 			again.Stop()

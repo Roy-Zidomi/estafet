@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -180,6 +181,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 
 	e := engine.New(s, cfg.engine)
 	hub := api.NewHub()
+	s.OnWake(hub.Announce)
 	server := api.New(e, hub, cfg.api, log)
 	listener, err := net.Listen("tcp", cfg.listen)
 	if err != nil {
@@ -189,11 +191,9 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	background, stopBackground := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBackground()
 	go listen(background, s, hub, log)
-	loopsDone := make(chan struct{})
-	go func() {
-		timer.Run(background, e, cfg.timer, log)
-		close(loopsDone)
-	}()
+	var loops sync.WaitGroup
+	loops.Go(func() { timer.Run(background, e, cfg.timer, log) })
+	loops.Go(func() { hub.Broadcast(background, s.Notify, log) })
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.GRPC().Serve(listener) }()
@@ -209,7 +209,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	defer cancel()
 	server.Shutdown(shutdownCtx)
 	stopBackground()
-	<-loopsDone
+	loops.Wait()
 	return nil
 }
 
@@ -251,13 +251,7 @@ func waitForDatabase(ctx context.Context, s *store.Store, log *slog.Logger) erro
 // listen forwards notifications from PostgreSQL to waiting calls, and reconnects when the connection breaks.
 func listen(ctx context.Context, s *store.Store, hub *api.Hub, log *slog.Logger) {
 	for ctx.Err() == nil {
-		err := s.Listen(ctx, hub.WakeEverything, func(key string) {
-			if strings.HasPrefix(key, "run:") {
-				hub.WakeAll(key)
-			} else {
-				hub.WakeOne(key)
-			}
-		})
+		err := s.Listen(ctx, hub.WakeEverything, hub.Receive)
 		if ctx.Err() != nil {
 			return
 		}
