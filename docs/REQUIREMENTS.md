@@ -10,11 +10,11 @@ what is missing. `passing` means that all of it exists and was run.
 
 | ID | Guarantee | Proof | Status |
 | --- | --- | --- | --- |
-| J-1 | A run that the server has accepted is not lost. The success reply is sent only after the transaction is stored. | Crash the server before and after every commit; chaos test | partial: server crashes; chaos test comes in stage 5 |
-| J-2 | Each run has one history with contiguous event numbers: no gaps, no duplicates. | Concurrent writers on one run; chaos checker | partial: concurrent writers; chaos test comes in stage 5 |
-| J-3 | The result of an activity is recorded at most once, even if the activity ran more than once. | Concurrent completions; three servers and ten workers; chaos checker | partial: three servers, ten workers; chaos test comes in stage 5 |
-| J-4 | A timer does not fire early, and still fires after the servers were down. | Timing comparison; restart test; chaos checker | partial: timing and restart; chaos test comes in stage 5 |
-| J-5 | A worker that has lost its lease cannot record a late result. | Stale token test; mutation run without the check | partial: stale tokens are rejected; mutation run comes in stage 5 |
+| J-1 | A run that the server has accepted is not lost. The success reply is sent only after the transaction is stored. | Crash the server before and after every commit; chaos test | passing |
+| J-2 | Each run has one history with contiguous event numbers: no gaps, no duplicates. | Concurrent writers on one run; chaos checker | passing |
+| J-3 | The result of an activity is recorded at most once, even if the activity ran more than once. | Concurrent completions; three servers and ten workers; chaos checker | passing |
+| J-4 | A timer does not fire early, and still fires after the servers were down. | Timing comparison; restart test; chaos checker | passing |
+| J-5 | A worker that has lost its lease cannot record a late result. | Stale token test; mutation run without the check | passing |
 
 ## Engine
 

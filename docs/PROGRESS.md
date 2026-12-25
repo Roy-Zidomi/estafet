@@ -9,8 +9,8 @@ Berkas ini dibaca pertama kali bila pengerjaan terputus. Isinya: yang sudah sele
 | 2. Banyak worker dan server | selesai | 3 server dan 10 worker: 900 activity, 0 hasil tercatat ganda, 212 hasil terlambat ditolak |
 | 3. Timer, signal, pembatalan, kompensasi | selesai | 25 timer selamat dari matinya semua server; 60 balapan signal dan timer, masing-masing 1.000 replay, hasilnya selalu sama |
 | 4. Tiket bus dan dashboard | selesai | Tujuh kasus lulus sebagai tes otomatis, dan `make demo` berhasil dari clone baru GitHub dalam 1 menit 58 detik |
-| 5. Kekacauan dan beban | berikutnya | |
-| 6. Siap portofolio | | |
+| 5. Kekacauan dan beban | selesai | 15.000 pesanan di 3 seed dengan 266 gangguan: 0 pelanggaran. Tanpa fencing: 15 pelanggaran terdeteksi |
+| 6. Siap portofolio | berjalan | |
 
 ## Lingkungan kerja
 
@@ -152,4 +152,25 @@ Bug yang ditemukan:
   server action, jadi aksi memeriksa sesinya sendiri.
 - Fokus keyboard hilang setelah dialog ditutup, karena dialognya sudah keluar dari halaman sebelum ditutup.
 
-Langkah berikutnya: Tahap 5, dimulai dari harness kekacauan di `chaos`.
+## Tahap 5: Uji kekacauan dan uji beban
+
+Selesai:
+
+- `chaos`: rencana dari seed, 3 server, 6 worker, toko, layanan, dan PostgreSQL yang dimatikan, dibekukan, dan diputus jaringannya.
+- `chaos/check`: pemeriksa terpisah dengan 15 aturan, tanpa kode server.
+- `bench`: workflow per detik, latensi, dan apa yang ditunggu basis data.
+- Hambatan utama ditemukan dan diperbaiki: `NOTIFY` di dalam transaksi ([ADR 0010](adr/0010-notifications-after-the-commit.md)).
+
+| Tes | Hasil |
+| --- | --- |
+| Gerbang: 5.000 pesanan di seed 1, 2, dan 3 | 0 pelanggaran, 266 gangguan, 863 hasil terlambat ditolak ([CHAOS.md](CHAOS.md)) |
+| Gerbang: fencing dimatikan di branch `chaos/without-fencing` | 15 pelanggaran J-5 terdeteksi pada 1.500 pesanan; dengan fencing 0 |
+| 100 workflow terbuka, median 3 kali | 19,8 menjadi 100,0 workflow per detik; p50 6,1 detik menjadi 0,94 detik ([BENCHMARK.md](BENCHMARK.md)) |
+
+Yang dipelajari:
+
+- testcontainers menjalankan PostgreSQL dengan `fsync=off`. Percobaan awal uji kekacauan dan uji beban memakai itu tanpa disadari. Gerbang di atas
+  dijalankan ulang dengan `fsync` menyala, dan alatnya sekarang menolak berjalan tanpanya.
+- Penerusan port Docker Desktop menambah 1 ms per bolak-balik. Tanpa pemeriksaan itu, yang terukur adalah Docker.
+
+Langkah berikutnya: Tahap 6, yaitu README, CI, skrip demo, dan gerbang dari clone baru.
