@@ -6,8 +6,8 @@ Berkas ini dibaca pertama kali bila pengerjaan terputus. Isinya: yang sudah sele
 | --- | --- | --- |
 | 0. Rancangan | selesai | Setiap jaminan punya mekanisme dan rencana tes: [ARCHITECTURE.md](ARCHITECTURE.md), [REQUIREMENTS.md](REQUIREMENTS.md) |
 | 1. Inti satu worker | selesai | Workflow lima langkah selesai walaupun worker di-SIGKILL di 33 titik berbeda: 33/33 lulus |
-| 2. Banyak worker dan server | berikutnya | |
-| 3. Timer, signal, pembatalan, kompensasi | | |
+| 2. Banyak worker dan server | selesai | 3 server dan 10 worker: 900 activity, 0 hasil tercatat ganda, 263 hasil terlambat ditolak |
+| 3. Timer, signal, pembatalan, kompensasi | berikutnya | |
 | 4. Tiket bus dan dashboard | | |
 | 5. Kekacauan dan beban | | |
 | 6. Siap portofolio | | |
@@ -53,4 +53,33 @@ Yang dipelajari:
   seberapa cepat sistem pulih, dan itu dicatat di dokumentasi opsinya.
 - Worker yang berhenti dulu menunggu 10 detik penuh karena timer sisa. Setelah diperbaiki, tes gerbang turun dari 46,6 ke 6,9 detik.
 
-Langkah berikutnya: Tahap 2, dimulai dari heartbeat, lalu uji mati di sekitar setiap commit.
+## Tahap 2: Banyak worker dan server
+
+Selesai:
+
+- Heartbeat, batas antre-sampai-mulai, percobaan ulang, dan pemindai yang berjalan di semua server tanpa pemimpin
+  ([ADR 0007](adr/0007-background-loops-without-a-leader.md), [ADR 0008](adr/0008-heartbeats-and-shutdown.md)).
+- SDK: `ctx.heartbeat`, `ctx.signal`, `ctx.lastHeartbeat`, dan penghentian yang rapi saat SIGTERM.
+- Metrik Prometheus di `/metrics` dan jejak OpenTelemetry. Satu run menjadi satu trace.
+
+Hasil tes (PostgreSQL asli lewat testcontainers):
+
+| Tes | Hasil |
+| --- | --- |
+| Gerbang: 3 server dan 10 worker, 2 server dan 2 worker di-SIGKILL di tengah jalan | 900 activity, 1.272 percobaan, 263 hasil terlambat ditolak, 0 tercatat ganda |
+| Gerbang: hasil dari lease lama ditolak | `TestJ5_M04_*` lulus |
+| Server di-SIGKILL tepat sebelum dan sesudah commit, lalu panggilan diulang | 26/26 titik lulus |
+| Seluruh tes SDK | 84/84 lulus |
+| `go test -race ./server/...` | lulus |
+
+Tes diuji balik dengan merusak kode di salinan terpisah. Dari 15 kerusakan, 14 tertangkap; tanpa fencing, misalnya, gerbang 2 langsung
+gagal. Satu tidak tertangkap: kueri pemindai yang ikut memilih task yang sedang dipegang. Itu tidak berbahaya, karena engine memeriksa
+ulang setiap baris di bawah kunci run.
+
+Bug yang ditemukan:
+
+- Worker yang semua slotnya terpakai tidak pernah memulai masa tenggang SIGTERM, karena loop polling menunggu slot kosong.
+- Pengecekan ulang pada batas antre-sampai-mulai tidak dijaga tes apa pun. Tes balapannya ditambahkan.
+- Tes heartbeat yang memakai jeda puluhan milidetik gagal saat mesin sibuk. Sekarang waktunya dimajukan lewat basis data.
+
+Langkah berikutnya: Tahap 3, dimulai dari migrasi `timers` dan `signals`.

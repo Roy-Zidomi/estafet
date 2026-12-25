@@ -272,6 +272,16 @@ Other failures:
 **Not guaranteed.** Activities run *at least once*. If a worker dies after calling a payment API but before reporting, the call is
 repeated. The effect happens once only if the outside system honours the idempotency key that Estafet passes to every attempt.
 
+## Observability
+
+- **Metrics**: every server answers `GET /metrics` on the address in `ESTAFET_METRICS_LISTEN`. The most useful ones are `estafet_tasks` (queue
+  length by state), `estafet_queue_oldest_seconds`, `estafet_queue_wait_seconds`, `estafet_activity_retries_total`,
+  `estafet_leases_expired_total` and `estafet_late_reports_total`. Facts that belong to a transaction are counted after its commit.
+- **Traces**: a run is one trace. The traceparent of the `StartRun` call is stored with the run and handed to every worker, so an activity that
+  runs after a restart next week still belongs to the same trace. The server exports traces when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. The SDK only
+  uses the OpenTelemetry API, so the application decides whether and where its spans go.
+- **Logs**: JSON lines on stderr.
+
 ## Limits
 
 - Payloads: 1 MiB each (1,048,576 bytes): input, result, signal, heartbeat details.
