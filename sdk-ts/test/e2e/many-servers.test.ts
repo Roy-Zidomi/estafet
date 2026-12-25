@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { workflow } from "../../src/index.js";
 import { Cluster, type Process } from "../support/cluster.js";
@@ -32,9 +32,12 @@ describe("gate 2: three servers and ten workers", () => {
     const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
     const tasksHandedOut = async (server: number): Promise<number> => cluster.metric(server, "estafet_queue_wait_seconds_count");
     const killed = { code: null, signal: "SIGKILL" };
-    await pause(300);
     for (const i of [0, 1]) {
-      expect(await tasksHandedOut(i), `server ${i} was at work before it was killed`).toBeGreaterThan(0);
+      // On a slow machine the workers need a while to start. Only a server that is at work is worth killing.
+      await vi.waitFor(
+        async () => expect(await tasksHandedOut(i), `server ${i} was at work before it was killed`).toBeGreaterThan(0),
+        { timeout: 20_000, interval: 50 },
+      );
       expect(await cluster.server(i).kill()).toEqual(killed);
       expect(await workers[i]?.kill()).toEqual(killed);
       await pause(300);
