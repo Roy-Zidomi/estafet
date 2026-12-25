@@ -16,10 +16,24 @@ test.describe("D-04 login", () => {
       expect(response.status()).toBe(401);
       expect(await response.json()).toEqual({ error: "Please log in again" });
     }
-    // Calls of server actions go past the first check. They must not show anything, either.
+    // Calls of server actions go past the first check. Everybody can call the login action, and the answer to an action
+    // contains the page that it was sent to.
+    await page.goto("/login");
+    const [attempt] = await Promise.all([
+      page.waitForRequest((r) => r.method() === "POST"),
+      page
+        .getByLabel("Password")
+        .fill("wrong")
+        .then(() => page.keyboard.press("Enter")),
+    ]);
+    const { "next-action": action = "", "content-type": type = "" } = await attempt.allHeaders();
+    expect(action).not.toBe("");
     for (const path of ["/", run.path, "/api/runs", `/api${run.path}`]) {
-      const response = await request.post(path, { headers: { "next-action": "0".repeat(42) }, data: "[]" });
-      expect(await response.text()).not.toContain(run.id);
+      const response = await request.post(path, {
+        headers: { "next-action": action, "content-type": type },
+        data: attempt.postDataBuffer() ?? "",
+      });
+      expect(await response.text(), path).not.toContain(run.id);
     }
 
     // A real action, but the session ends before it is sent.

@@ -1,0 +1,19 @@
+# Only what the images need. Everything else would make the build slower and could leak into an image.
+*
+!go.mod
+!go.sum
+!server
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!sdk-ts
+!examples
+!dashboard
+**/node_modules
+**/dist
+**/.next
+**/test
+**/test-results
+**/*.tsbuildinfo
+**/*_test.go
+**/.env*

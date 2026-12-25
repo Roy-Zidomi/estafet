@@ -12,3 +12,4 @@ One file per decision that the requirements left open. Format: problem, options,
 | [0006](0006-idempotent-calls.md) | Every mutating call can be retried |
 | [0007](0007-background-loops-without-a-leader.md) | Every server runs every background loop |
 | [0008](0008-heartbeats-and-shutdown.md) | A heartbeat touches one row, and a shutdown counts as an attempt |
+| [0009](0009-dashboard.md) | The dashboard is an ordinary client behind a login |

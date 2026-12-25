@@ -39,6 +39,17 @@ test.describe("D-02 page of a run", () => {
     const waiting = page.getByRole("region", { name: "Waiting for" });
     await expect(waiting).toContainText(/call, attempt 2 of 5 starts in \d+ min/);
     await expect(waiting).toContainText("Last error: LineBusy: The line is busy");
+
+    // An update without news keeps everything that is on the page.
+    const events = page.getByRole("region", { name: "History" }).getByRole("listitem");
+    for (let round = 0; round < 2; round++) {
+      await page.waitForResponse("**/api/runs/**");
+      await page.waitForTimeout(200);
+      expect(await events.allTextContents()).toEqual([
+        expect.stringContaining("Run started"),
+        expect.stringContaining("Activity scheduled"),
+      ]);
+    }
   });
 
   test("shows why a run has failed", async ({ system, operator: page }) => {

@@ -1,0 +1,105 @@
+# The whole system on one machine, with two servers and two workers. Start it with "make demo".
+# Every port is only open on this machine.
+name: estafet
+
+x-connection: &connection
+  # The name stands for all servers. Clients spread their calls and leave out a server that is down.
+  ESTAFET_ADDRESS: dns:///estafet:7233
+  ESTAFET_API_KEY: ${ESTAFET_API_KEY:?Run "make demo", or copy .env.example to .env}
+
+x-tiket: &tiket
+  build: { context: ., target: tiket }
+  image: estafet-tiket
+  init: true
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: estafet
+      POSTGRES_PASSWORD: estafet # the database can only be reached from this network
+    volumes: [postgres:/var/lib/postgresql]
+    healthcheck:
+      # Over TCP: while the image sets up a new database, it only answers on a socket.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=estafet]
+      interval: 1s
+      retries: 60
+
+  estafet:
+    build: { context: ., target: server }
+    image: estafet-server
+    deploy: { replicas: 2 }
+    environment:
+      ESTAFET_DATABASE_URL: postgres://estafet:estafet@postgres:5432/estafet
+      ESTAFET_API_KEYS: ${ESTAFET_API_KEY}
+      ESTAFET_METRICS_LISTEN: :9090
+    ports: ["127.0.0.1:${ESTAFET_PORTS:-7233-7234}:7233"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, /estafet, healthcheck]
+      interval: 1s
+      retries: 30
+
+  dashboard:
+    build: { context: ., target: dashboard }
+    image: estafet-dashboard
+    init: true
+    environment:
+      <<: *connection
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?Run "make demo", or copy .env.example to .env}
+    ports: ["127.0.0.1:${DASHBOARD_PORT:-7280}:3000"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1))"]
+      interval: 2s
+      retries: 30
+
+  # The bus ticket example
+
+  worker:
+    <<: *tiket
+    deploy: { replicas: 2 }
+    environment:
+      <<: *connection
+      LAYANAN_URL: http://layanan:7282/
+    depends_on: { estafet: { condition: service_healthy } }
+
+  toko:
+    <<: *tiket
+    command: [node, src/toko.ts]
+    environment:
+      <<: *connection
+      BATAS_BAYAR: ${BATAS_BAYAR:-1m}
+    ports: ["127.0.0.1:${TOKO_PORT:-7281}:7281"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:7281/siap').then((r) => process.exit(r.ok ? 0 : 1))"]
+      interval: 2s
+      retries: 30
+
+  layanan:
+    <<: *tiket
+    command: [node, src/layanan.ts]
+    environment:
+      WEBHOOK_URL: http://toko:7281/webhook/pembayaran
+      CATATAN_DIR: /data
+    volumes: [catatan:/data]
+    ports: ["127.0.0.1:${LAYANAN_PORT:-7282}:7282"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:7282/siap').then((r) => process.exit(r.ok ? 0 : 1))"]
+      interval: 2s
+      retries: 30
+
+  # Plays the cases of the example once: docker compose run --rm demo
+  demo:
+    <<: *tiket
+    profiles: [demo]
+    command: [node, src/demo.ts]
+    environment:
+      TOKO_URL: http://toko:7281
+      LAYANAN_URL: http://layanan:7282
+    depends_on:
+      toko: { condition: service_healthy }
+      layanan: { condition: service_healthy }
+
+volumes:
+  postgres:
+  catatan:
